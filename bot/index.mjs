@@ -1,12 +1,13 @@
 // WhatsApp bot for the WG cleaning plan: posts app events and reminders into the group.
 // First start: scan the QR code shown in the web app (Verwaltung > WhatsApp), or set WA_PAIR_NUMBER for a pairing code.
-import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from "baileys";
+import makeWASocket, { areJidsSameUser, Browsers, DisconnectReason, useMultiFileAuthState } from "baileys";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { outboxMessages, quietHours, reminderMessages } from "./jobs.mjs";
+import { allowReply, answer } from "./replies.mjs";
 
 const GROUP_NAME = process.env.WA_GROUP_NAME;
 const PAIR_NUMBER = process.env.WA_PAIR_NUMBER; // digits only, e.g. 4915112345678
@@ -35,6 +36,16 @@ async function connect() {
     markOnlineOnConnect: false,
   });
   sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type !== "notify") return; // only new messages, not history
+    for (const msg of messages) {
+      try {
+        await handleIncoming(msg);
+      } catch (error) {
+        console.error("Reply failed:", error);
+      }
+    }
+  });
 
   let pairingRequested = false;
   sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
@@ -80,6 +91,35 @@ async function findGroup() {
     console.error(`Group "${GROUP_NAME}" not found. Groups this number is in:`);
     for (const g of groups) console.error(`  - ${g.subject}`);
   }
+}
+
+/** True when a JID belongs to the bot's own account (phone number or WhatsApp's hidden LID). */
+function isMe(jid) {
+  return !!jid && (areJidsSameUser(jid, sock.user?.id) || areJidsSameUser(jid, sock.user?.lid));
+}
+
+/** Answers group messages that reply to the bot or @mention it. */
+async function handleIncoming(msg) {
+  if (!ready || !groupJid || msg.key.fromMe || msg.key.remoteJid !== groupJid) return;
+  const m = msg.message;
+  const text = (m?.conversation ?? m?.extendedTextMessage?.text ?? "").trim();
+  const ctx = m?.extendedTextMessage?.contextInfo;
+  if (!text || !ctx) return;
+  const repliedToBot = isMe(ctx.participant);
+  const mentionedBot = (ctx.mentionedJid ?? []).some(isMe);
+  if (!repliedToBot && !mentionedBot) return;
+
+  // In groups the sender is often a LID; the phone-number form is in participantAlt / participantPn.
+  const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant].find((j) => j?.endsWith("@s.whatsapp.net"));
+  const senderKey = msg.key.participant ?? pn ?? "unknown";
+  if (!allowReply(senderKey)) return;
+
+  const quoted = repliedToBot
+    ? (ctx.quotedMessage?.conversation ?? ctx.quotedMessage?.extendedTextMessage?.text ?? null)
+    : null;
+  const reply = await answer({ senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted });
+  if (DRY_RUN) console.log(`[dry run reply]\n${reply}\n`);
+  else await sock.sendMessage(groupJid, { text: reply }, { quoted: msg });
 }
 
 async function post(messages) {

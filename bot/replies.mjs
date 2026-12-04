@@ -1,0 +1,102 @@
+// Answers group members who reply to the bot or mention it.
+// Claude gets a plain-text summary of the plan, so questions like "who has the bathroom?" get true answers.
+import { createClient } from "@supabase/supabase-js";
+import { replyLine } from "./voice.mjs";
+
+const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
+const APP_URL = process.env.APP_URL ?? "https://wg-putzplan-lucid-6138.vercel.app";
+const DAY = 24 * 3600 * 1000;
+
+// Limits so a chat game can't run up the API bill.
+const PER_PERSON_GAP = 20 * 1000;
+const MAX_PER_DAY = 60;
+const lastReply = new Map();
+let today = { date: "", count: 0 };
+
+const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
+const when = (iso) =>
+  new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+const dayLabel = (d) =>
+  new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" }).format(d);
+const digits = (s) => (s ?? "").replace(/\D/g, "");
+
+/** Returns false when this sender or the whole group has used up the reply budget. */
+export function allowReply(senderKey, now = Date.now()) {
+  const date = berlinDate(new Date(now));
+  if (today.date !== date) today = { date, count: 0 };
+  if (today.count >= MAX_PER_DAY) return false;
+  if (now - (lastReply.get(senderKey) ?? 0) < PER_PERSON_GAP) return false;
+  lastReply.set(senderKey, now);
+  today.count++;
+  return true;
+}
+
+/** Plain-text facts about the current state of the plan. */
+async function planFacts(now = new Date()) {
+  const [{ data: settings }, { data: members }, { data: duties }, { data: templates }, { data: tasks }] =
+    await Promise.all([
+      db.from("settings").select("*").single(),
+      db.from("members").select("*").order("sort_order"),
+      db.from("duties").select("*").order("sort_order"),
+      db.from("task_templates").select("*"),
+      db.from("tasks").select("*").is("done_at", null).order("due_at"),
+    ]);
+  const name = new Map(members.map((m) => [m.id, m.name]));
+  const tpl = new Map(templates.map((t) => [t.key, t]));
+  const [y, m, d] = settings.start_date.split("-").map(Number);
+  const [ty, tm, td] = berlinDate(now).split("-").map(Number);
+  const daysSinceStart = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / DAY);
+  const p = Math.floor(daysSinceStart / settings.period_days);
+  const shownPeriod = Math.max(p, 0);
+  const start = new Date(Date.UTC(y, m - 1, d, 12) + shownPeriod * settings.period_days * DAY);
+  const end = new Date(start.getTime() + (settings.period_days - 1) * DAY);
+
+  const lines = [`Heute: ${dayLabel(now)}. Mitglieder: ${members.map((x) => x.name).join(", ")}.`];
+  lines.push(
+    p < 0
+      ? `Der Putzplan startet erst am ${dayLabel(start)}. Erste Periode: ${dayLabel(start)} bis ${dayLabel(end)}.`
+      : `Aktuelle Periode ${p + 1}: ${dayLabel(start)} bis ${dayLabel(end)}.`,
+  );
+
+  // Who holds which duty: actual tasks of the period if they exist (they include absences), else the base rotation.
+  const holders = duties.map((duty) => {
+    const task = (tasks ?? []).find(
+      (t) => t.created_by === null && t.period_index === shownPeriod && tpl.get(t.template_key)?.duty_key === duty.key,
+    );
+    const n = members.length;
+    const base = members[(((duty.sort_order - shownPeriod) % n) + n) % n];
+    return `${duty.name}: ${task ? name.get(task.assignee_id) : (base?.name ?? "niemand")}`;
+  });
+  lines.push(`Dienste ${p < 0 ? "in der ersten Periode" : "diese Periode"}: ${holders.join("; ")}.`);
+
+  const open = (tasks ?? []).filter((t) => p >= 0 && (t.period_index <= p || t.created_by !== null));
+  if (open.length === 0) lines.push("Offene Aufgaben: keine.");
+  else {
+    lines.push("Offene Aufgaben:");
+    for (const t of open.slice(0, 20)) {
+      const late = new Date(t.due_at) < now ? " (überfällig, kostet Strafe)" : "";
+      lines.push(`- ${tpl.get(t.template_key)?.name ?? t.template_key}: ${name.get(t.assignee_id)}, bis ${when(t.due_at)}${late}`);
+    }
+  }
+  lines.push(`Abhaken, Hinweise, Abwesenheiten und Strafkonto gibt es nur in der App: ${APP_URL}`);
+  return { text: lines.join("\n"), members };
+}
+
+/** Builds the bot's answer to one incoming group message. */
+export async function answer({ senderNumber, pushName, text, quoted }) {
+  const { text: facts, members } = await planFacts();
+  const num = digits(senderNumber);
+  const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
+  const sender = member?.name ?? pushName ?? "Jemand";
+  return replyLine(
+    { sender, text, quoted, facts, roastLevel: member?.roast_level ?? 1 },
+    `${sender}, schau in die App: ${APP_URL}`,
+  );
+}
