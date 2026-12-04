@@ -12,7 +12,7 @@ const PER_PERSON_GAP = 20 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
-  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|lappen|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse/i;
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|lappen|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -88,11 +88,16 @@ async function planFacts(now = new Date()) {
     }
   }
   lines.push(`Abhaken, Hinweise, Abwesenheiten und Strafkonto gibt es nur in der App: ${APP_URL}`);
+  const admins = members.filter((x) => x.is_admin).map((x) => x.name);
+  lines.push(
+    `Anmelden geht nur über einen persönlichen Link, den jede Person privat vom Admin (${admins.join(", ") || "Admin"}) bekommt. ` +
+      "Der Bot verschickt keine Links und postet sie nie in die Gruppe, sonst könnte sich jeder als jemand anderes anmelden.",
+  );
   return { text: lines.join("\n"), members };
 }
 
 /** Builds the bot's answer to one incoming group message. */
-export async function answer({ senderNumber, pushName, text, quoted }) {
+export async function answer({ senderNumber, pushName, text, quoted, image = null }) {
   const { text: facts, members } = await planFacts();
   const num = digits(senderNumber);
   const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
@@ -106,6 +111,7 @@ export async function answer({ senderNumber, pushName, text, quoted }) {
       quoted: aboutPlan ? quoted : null,
       facts: aboutPlan ? facts : null,
       roastLevel: member?.roast_level ?? 1,
+      image,
     },
     `${sender}, ich hab grad echt keinen Nerv für dich.`,
   );

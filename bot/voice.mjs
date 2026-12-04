@@ -51,20 +51,28 @@ export async function rudeLine(situation, roastLevel, fallback) {
 }
 
 /** Answers a group member who replied to the bot; facts is a plain-text plan summary, or null for small talk. */
-export async function replyLine({ sender, text, quoted, facts, roastLevel }, fallback) {
-  if (!facts) {
-    return ask(CHAT_SYSTEM, `Ton: ${CHAT_TONES[roastLevel] ?? CHAT_TONES[2]}\n\n${sender} schreibt:\n${text}`, fallback);
-  }
-  const prompt = [
-    `Ton: ${TONES[roastLevel] ?? TONES[2]}`,
-    `Fakten zum Putzplan:\n${facts}`,
-    quoted ? `Deine Nachricht, auf die geantwortet wurde:\n${quoted}` : null,
-    `${sender} schreibt:\n${text}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return ask(REPLY_SYSTEM, prompt, fallback);
+export async function replyLine({ sender, text, quoted, facts, roastLevel, image = null }, fallback) {
+  const said = text ? `${sender} schreibt:\n${text}` : `${sender} hat nur ein Bild geschickt, ohne Text.`;
+  const prompt = facts
+    ? [
+        `Ton: ${TONES[roastLevel] ?? TONES[2]}`,
+        `Fakten zum Putzplan:\n${facts}`,
+        quoted ? `Deine Nachricht, auf die geantwortet wurde:\n${quoted}` : null,
+        said,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : `Ton: ${CHAT_TONES[roastLevel] ?? CHAT_TONES[2]}\n\n${said}`;
+  const content = image && IMAGE_TYPES.includes(image.mediaType)
+    ? [
+        { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } },
+        { type: "text", text: `${prompt}\n\n(Das Bild oben hat ${sender} mitgeschickt.)` },
+      ]
+    : prompt;
+  return ask(facts ? REPLY_SYSTEM : CHAT_SYSTEM, content, fallback);
 }
+
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
 async function ask(system, content, fallback) {
   if (!client) return fallback;

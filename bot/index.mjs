@@ -1,6 +1,12 @@
 // WhatsApp bot for the WG cleaning plan: posts app events and reminders into the group.
 // First start: scan the QR code shown in the web app (Verwaltung > WhatsApp), or set WA_PAIR_NUMBER for a pairing code.
-import makeWASocket, { areJidsSameUser, Browsers, DisconnectReason, useMultiFileAuthState } from "baileys";
+import makeWASocket, {
+  areJidsSameUser,
+  Browsers,
+  DisconnectReason,
+  downloadMediaMessage,
+  useMultiFileAuthState,
+} from "baileys";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
@@ -101,10 +107,12 @@ function isMe(jid) {
 /** Answers group messages that reply to the bot or @mention it. */
 async function handleIncoming(msg) {
   if (!ready || !groupJid || msg.key.fromMe || msg.key.remoteJid !== groupJid) return;
-  const m = msg.message;
-  const text = (m?.conversation ?? m?.extendedTextMessage?.text ?? "").trim();
-  const ctx = m?.extendedTextMessage?.contextInfo;
-  if (!text || !ctx) return;
+  // Disappearing / view-once messages wrap the real content one level deeper.
+  const m = msg.message?.ephemeralMessage?.message ?? msg.message?.viewOnceMessageV2?.message ?? msg.message;
+  // Text lives in different fields: plain text, text with reply/mention, or the caption of an image or video.
+  const text = (m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? "").trim();
+  const ctx = Object.values(m ?? {}).find((part) => part?.contextInfo)?.contextInfo;
+  if ((!text && !m?.imageMessage) || !ctx) return;
   const repliedToBot = isMe(ctx.participant);
   const mentionedBot = (ctx.mentionedJid ?? []).some(isMe);
   if (!repliedToBot && !mentionedBot) return;
@@ -117,7 +125,17 @@ async function handleIncoming(msg) {
   const quoted = repliedToBot
     ? (ctx.quotedMessage?.conversation ?? ctx.quotedMessage?.extendedTextMessage?.text ?? null)
     : null;
-  const reply = await answer({ senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted });
+  // Screenshots and photos go to Claude too, so the bot can comment on what it sees.
+  let image = null;
+  if (m.imageMessage) {
+    try {
+      const buffer = await downloadMediaMessage({ ...msg, message: m }, "buffer", {});
+      image = { data: buffer.toString("base64"), mediaType: m.imageMessage.mimetype?.split(";")[0] ?? "image/jpeg" };
+    } catch (error) {
+      console.error("Image download failed:", error.message);
+    }
+  }
+  const reply = await answer({ senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted, image });
   if (DRY_RUN) console.log(`[dry run reply]\n${reply}\n`);
   else await sock.sendMessage(groupJid, { text: reply }, { quoted: msg });
 }
