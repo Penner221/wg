@@ -5,7 +5,7 @@ import type { Task } from "@/lib/db";
 import { euro, formatDeadline } from "@/lib/rules";
 import { isOverdue } from "@/lib/status";
 
-/** A single task with deadline, current fine and an optional "done" button. */
+/** A single task with deadline, current fine and an optional "done" button. Use inside a divided list. */
 export function TaskRow({ s, task, showButton, showAssignee }: {
   s: State;
   task: Task;
@@ -16,22 +16,20 @@ export function TaskRow({ s, task, showButton, showAssignee }: {
   const fine = s.fine(task);
   const overdue = isOverdue(s, task);
   const from = task.created_by ? s.memberById.get(task.created_by)?.name : null;
-  const who = showAssignee ? `${s.memberById.get(task.assignee_id)?.name}: ` : "";
-  const tone = task.done_at ? "bg-teal-50" : overdue ? "bg-red-50" : "bg-stone-50";
+  const who = showAssignee ? `${s.memberById.get(task.assignee_id)?.name} · ` : "";
   return (
-    <li className={`flex items-center gap-3 rounded-xl p-3 ${tone}`}>
+    <li className="flex items-center gap-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="font-medium">
-          {task.done_at && "✓ "}
+        <div className={`text-sm font-medium ${task.done_at ? "text-stone-400 line-through" : ""}`}>
           {who}
           {template.name}
           {task.slot === 1 ? " (Woche 2)" : ""}
         </div>
-        <div className={`text-sm ${overdue ? "text-red-700" : "text-stone-500"}`}>
+        <div className={`text-xs ${overdue ? "text-red-700" : "text-stone-500"}`}>
           {task.done_at
-            ? `erledigt`
-            : `${overdue ? "Überfällig seit" : "Bis"} ${formatDeadline(task.due_at)}`}
-          {fine > 0 && <> · {euro(fine)}</>}
+            ? "Erledigt"
+            : `${overdue ? "Überfällig seit" : "Fällig"} ${formatDeadline(task.due_at)}`}
+          {fine > 0 && <> · Strafe {euro(fine)}</>}
         </div>
         {from && (
           <div className="text-xs text-stone-500">

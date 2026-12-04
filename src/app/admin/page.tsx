@@ -3,12 +3,12 @@ import { updateMembers, updateStartDate } from "../actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 
-const ROAST_LEVELS = ["Ton: normal", "Ton: frech", "Ton: pöbeln"];
+const ROAST_LEVELS = ["Bot: sachlich", "Bot: frech", "Bot: derb"];
 
 export default async function Admin() {
   const me = await currentMember();
   if (!me) return <NotLoggedIn />;
-  if (!me.is_admin) return <Card title="Admin">Nur für Admins.</Card>;
+  if (!me.is_admin) return <Card title="Verwaltung"><p className="text-sm">Nur für Admins.</p></Card>;
   const s = await loadState();
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
@@ -22,18 +22,18 @@ export default async function Admin() {
         </p>
         <form action={updateMembers} className="space-y-3">
           {s.members.map((m, i) => (
-            <div key={m.id} className="rounded-xl bg-stone-50 p-3">
+            <div key={m.id} className="rounded-md border border-stone-200 p-3">
               <div className="flex gap-2">
                 <span className="pt-2 text-sm text-stone-500">{i + 1}.</span>
                 <input
                   name={`name_${m.id}`}
                   defaultValue={m.name}
-                  className="min-w-0 flex-1 rounded-xl border border-stone-300 p-2"
+                  className="min-w-0 flex-1 rounded-md border border-stone-300 p-2"
                 />
                 <select
                   name={`roast_${m.id}`}
                   defaultValue={m.roast_level}
-                  className="w-28 shrink-0 rounded-xl border border-stone-300 p-2 text-sm"
+                  className="w-28 shrink-0 rounded-md border border-stone-300 p-2 text-sm"
                 >
                   {ROAST_LEVELS.map((label, level) => (
                     <option key={level} value={level}>{label}</option>
@@ -55,7 +55,7 @@ export default async function Admin() {
             type="date"
             name="startDate"
             defaultValue={s.settings.start_date}
-            className="rounded-xl border border-stone-300 p-2"
+            className="rounded-md border border-stone-300 p-2"
           />
           <Button>Speichern</Button>
         </form>

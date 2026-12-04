@@ -27,10 +27,14 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
 
   return (
     <>
-      <Link href="/" className="px-1 text-sm text-teal-700">← Übersicht</Link>
-      <Card title={`${duty.emoji} ${duty.name}`}>
-        <dl className="grid grid-cols-2 gap-y-1 text-sm">
-          <dt className="text-stone-500">Jetzt dran</dt>
+      <div>
+        <Link href="/" className="text-sm text-stone-500 hover:text-stone-800">‹ Übersicht</Link>
+        <h1 className="mt-1 text-xl font-semibold tracking-tight">{duty.name}</h1>
+      </div>
+
+      <Card>
+        <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
+          <dt className="text-stone-500">Zuständig</dt>
           <dd className="font-medium">{holder?.id === me.id ? "Du" : holder?.name}</dd>
           <dt className="text-stone-500">Nächste Periode</dt>
           <dd>{next?.name}</dd>
@@ -41,7 +45,7 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
 
       {scheduled.length > 0 && (
         <Card title="Diese Periode">
-          <ul className="space-y-2">
+          <ul className="-my-1 divide-y divide-stone-100">
             {scheduled.map((t) => (
               <TaskRow key={t.id} s={s} task={t} showButton={t.assignee_id === me.id} />
             ))}
@@ -51,7 +55,7 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
 
       {(openHints.length > 0 || leftovers.length > 0) && (
         <Card title="Noch offen">
-          <ul className="space-y-2">
+          <ul className="-my-1 divide-y divide-stone-100">
             {[...openHints, ...leftovers].map((t) => (
               <TaskRow key={t.id} s={s} task={t} showAssignee showButton={t.assignee_id === me.id} />
             ))}
@@ -65,9 +69,9 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
             {history.map((t) => (
               <li key={t.id} className="flex justify-between gap-2">
                 <span>
-                  {s.memberById.get(t.assignee_id)?.name}: {s.templateByKey.get(t.template_key)?.name}
+                  {s.memberById.get(t.assignee_id)?.name} · {s.templateByKey.get(t.template_key)?.name}
                 </span>
-                <span className={t.done_at ? "text-stone-500" : "text-red-700"}>
+                <span className={`tabular-nums ${t.done_at ? "text-stone-500" : "text-red-700"}`}>
                   {t.done_at ? formatDate(t.done_at) : "überfällig"}
                 </span>
               </li>

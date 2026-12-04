@@ -17,7 +17,7 @@ export function Logo({ px }: { px: number }) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "#0f766e",
+        background: "#1c1917",
         color: "white",
         fontSize: px * 0.42,
         fontWeight: 800,
