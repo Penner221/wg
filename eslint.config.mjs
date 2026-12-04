@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The WhatsApp bot is a separate Node app, not React.
+    "bot/**",
   ]),
 ]);
 
