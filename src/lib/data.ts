@@ -1,7 +1,23 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { db, type Duty, type Member, type Payment, type Settings, type Task, type Template } from "./db";
-import { fineCents, memberIndexForDuty, periodIndexAt, scheduledSlots } from "./rules";
+import {
+  db,
+  type Absence,
+  type Duty,
+  type Member,
+  type Payment,
+  type Settings,
+  type Task,
+  type Template,
+} from "./db";
+import {
+  absentInPeriod,
+  assignDuties,
+  type Assignment,
+  fineCents,
+  periodIndexAt,
+  scheduledSlots,
+} from "./rules";
 
 export const COOKIE = "wg_token";
 
@@ -15,24 +31,49 @@ export async function currentMember(): Promise<Member | null> {
 
 export type State = Awaited<ReturnType<typeof loadState>>;
 
+/** Builds the per-period duty assignment, taking absences into account. */
+function makePlanner(settings: Settings, members: Member[], duties: Duty[], absences: Absence[]) {
+  const cache = new Map<number, Map<string, Assignment>>();
+  function absentIds(p: number) {
+    return new Set(absences.filter((a) => absentInPeriod(settings, a, p)).map((a) => a.member_id));
+  }
+  function assignment(p: number) {
+    if (!cache.has(p)) cache.set(p, assignDuties(duties, members, p, absentIds(p)));
+    return cache.get(p)!;
+  }
+  /** Who holds which duty in period p; undefined if the duty is dropped that period. */
+  function dutyHolder(dutyKey: string, p: number): Member | undefined {
+    if (p < 0 || members.length === 0) return undefined;
+    return assignment(p).get(dutyKey)?.member ?? undefined;
+  }
+  /** Who does a template's scheduled tasks in period p; nobody if its duty is dropped. */
+  function templateAssignee(t: Template, p: number): Member | undefined {
+    return dutyHolder(t.duty_key, p);
+  }
+  return { assignment, absentIds, dutyHolder, templateAssignee };
+}
+
 /** Loads everything the pages need and makes sure all scheduled tasks up to now exist. */
 export async function loadState() {
   const client = db();
   const now = new Date();
 
-  const [settingsRes, membersRes, dutiesRes, templatesRes] = await Promise.all([
+  const [settingsRes, membersRes, dutiesRes, templatesRes, absencesRes] = await Promise.all([
     client.from("settings").select("*").single(),
     client.from("members").select("*").order("sort_order"),
     client.from("duties").select("*").order("sort_order"),
     client.from("task_templates").select("*").order("sort_order"),
+    client.from("absences").select("*").order("start_date"),
   ]);
   const settings = settingsRes.data as Settings;
   const members = (membersRes.data ?? []) as Member[];
   const duties = (dutiesRes.data ?? []) as Duty[];
   const templates = (templatesRes.data ?? []) as Template[];
+  const absences = (absencesRes.data ?? []) as Absence[];
 
   const period = periodIndexAt(settings, now);
-  await ensureScheduledTasks(settings, members, duties, templates, period);
+  const planner = makePlanner(settings, members, duties, absences);
+  await ensureScheduledTasks(settings, templates, period, planner.templateAssignee);
 
   const [tasksRes, paymentsRes, broadcastsRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
@@ -50,14 +91,25 @@ export async function loadState() {
   const templateByKey = new Map(templates.map((t) => [t.key, t]));
   const memberById = new Map(members.map((m) => [m.id, m]));
 
-  /** Who holds which duty in period p. */
-  function dutyHolder(dutyKey: string, p: number): Member | undefined {
-    const duty = duties.find((d) => d.key === dutyKey);
-    if (!duty || p < 0 || members.length === 0) return undefined;
-    return members[memberIndexForDuty(duty.sort_order, p, members.length)];
+  /**
+   * A scheduled task waits while the previous person still owes the same task from an
+   * earlier period. Returns that earlier task, or undefined if the task is free.
+   */
+  function blockedBy(task: Task): Task | undefined {
+    if (task.created_by !== null || task.done_at) return undefined;
+    return tasks.find(
+      (t) =>
+        t.created_by === null &&
+        !t.done_at &&
+        t.template_key === task.template_key &&
+        t.period_index < task.period_index &&
+        t.assignee_id !== task.assignee_id,
+    );
   }
 
+  /** Current fine; nothing while a task is waiting for its predecessor. */
   function fine(task: Task): number {
+    if (blockedBy(task)) return 0;
     return fineCents(task, templateByKey.get(task.template_key)!, now);
   }
 
@@ -80,11 +132,15 @@ export async function loadState() {
     templates,
     tasks,
     payments,
+    absences,
     broadcasts: (broadcastsRes.data ?? []) as { id: string; payload: { from: string; text: string }; created_at: string }[],
     period,
     templateByKey,
     memberById,
-    dutyHolder,
+    dutyHolder: planner.dutyHolder,
+    assignment: planner.assignment,
+    absentIds: planner.absentIds,
+    blockedBy,
     fine,
     accounts,
   };
@@ -92,12 +148,11 @@ export async function loadState() {
 
 async function ensureScheduledTasks(
   settings: Settings,
-  members: Member[],
-  duties: Duty[],
   templates: Template[],
   currentPeriod: number,
+  templateAssignee: (t: Template, p: number) => Member | undefined,
 ) {
-  if (currentPeriod < 0 || members.length === 0) return;
+  if (currentPeriod < 0) return;
   const client = db();
   const { data: existing } = await client
     .from("tasks")
@@ -108,8 +163,8 @@ async function ensureScheduledTasks(
   const rows = [];
   for (let p = 0; p <= currentPeriod; p++) {
     for (const t of templates) {
-      const duty = duties.find((d) => d.key === t.duty_key)!;
-      const assignee = members[memberIndexForDuty(duty.sort_order, p, members.length)];
+      const assignee = templateAssignee(t, p);
+      if (!assignee) continue; // duty dropped this period
       for (const { slot, due } of scheduledSlots(settings, t, p)) {
         if (have.has(`${t.key}|${p}|${slot}`)) continue;
         rows.push({

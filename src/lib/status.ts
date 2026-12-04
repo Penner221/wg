@@ -13,11 +13,12 @@ export function dutyTasks(s: State, dutyKey: string) {
   return { holder, scheduled, hints, all: ofDuty };
 }
 
-export const isOverdue = (s: State, t: Task) => !t.done_at && new Date(t.due_at) < s.now;
+export const isOverdue = (s: State, t: Task) => !t.done_at && !s.blockedBy(t) && new Date(t.due_at) < s.now;
 
 /** One-line status of a duty for the overview list. */
 export function dutyStatus(s: State, dutyKey: string): { tone: Tone; text: string } {
-  const { scheduled, hints } = dutyTasks(s, dutyKey);
+  const { holder, scheduled, hints } = dutyTasks(s, dutyKey);
+  if (!holder) return { tone: "idle", text: "Entfällt" };
   const open = [...scheduled, ...hints].filter((t) => !t.done_at);
   const late = open.filter((t) => isOverdue(s, t));
   if (late.length > 0) {
@@ -25,6 +26,8 @@ export function dutyStatus(s: State, dutyKey: string): { tone: Tone; text: strin
     return { tone: "late", text: `Überfällig${fine > 0 ? ` · ${euro(fine)}` : ""}` };
   }
   if (hints.length > 0) return { tone: "open", text: `Hinweis bis ${formatDeadline(hints[0].due_at)}` };
+  const waiting = scheduled.map((t) => s.blockedBy(t)).find(Boolean);
+  if (waiting) return { tone: "open", text: `Wartet auf ${s.memberById.get(waiting.assignee_id)?.name}` };
   if (scheduled.length === 0) return { tone: "idle", text: "Nichts offen" };
   const done = scheduled.filter((t) => t.done_at).length;
   if (done === scheduled.length) return { tone: "done", text: "Erledigt" };

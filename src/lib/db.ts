@@ -58,3 +58,12 @@ export type Payment = {
 };
 
 export type Settings = { start_date: string; period_days: number; hint_lock_hours: number };
+
+export type Absence = {
+  id: string;
+  member_id: string;
+  start_date: string;
+  end_date: string;
+  created_by: string | null;
+  created_at: string;
+};

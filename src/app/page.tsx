@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { sendDutyHint, sendKitchenHint } from "./actions";
+import { addAbsence, deleteAbsence, sendDutyHint, sendKitchenHint } from "./actions";
 import { TaskRow } from "@/components/task-row";
 import { Button, Card, Dot, NotLoggedIn } from "@/components/ui";
 import { currentMember, hintLockReason, loadState } from "@/lib/data";
@@ -37,6 +37,11 @@ export default async function Home() {
   const pStart = periodStart(s.settings, s.period);
   const pEnd = periodStart(s.settings, s.period + 1);
   const daysLeft = Math.ceil((pEnd.getTime() - s.now.getTime()) / DAY);
+  const iAmAway = s.absentIds(s.period).has(me.id);
+  const assignment = s.assignment(s.period);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(s.now);
+  const upcomingAbsences = s.absences.filter((a) => a.end_date >= today);
+  const shortDate = (iso: string) => iso.split("-").reverse().slice(0, 2).join(".") + ".";
 
   return (
     <>
@@ -57,9 +62,11 @@ export default async function Home() {
         </Link>
       </section>
 
-      <Card title="Deine Aufgaben" aside={myDuty ? `Dienst: ${myDuty.name}` : undefined}>
+      <Card title="Deine Aufgaben" aside={myDuty ? `Dienst: ${myDuty.name}` : iAmAway ? "Abwesend" : undefined}>
         {myOpen.length === 0 ? (
-          <p className="py-1 text-sm text-stone-500">Keine offenen Aufgaben.</p>
+          <p className="py-1 text-sm text-stone-500">
+            {iAmAway ? "Du bist in dieser Periode abwesend eingetragen." : "Keine offenen Aufgaben."}
+          </p>
         ) : (
           <ul className="-my-1 divide-y divide-stone-100">
             {myOpen.map((t) => (
@@ -100,7 +107,10 @@ export default async function Home() {
                 <Link href={`/dienst/${d.key}`} className="-mx-4 flex items-center gap-3 px-4 py-2.5 hover:bg-stone-50">
                   <span className="w-24 shrink-0 text-sm font-medium">{d.name}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-stone-600">
-                    {holder?.id === me.id ? "Du" : holder?.name}
+                    {holder ? (holder.id === me.id ? "Du" : holder.name) : "–"}
+                    {assignment.get(d.key)?.coversFor && (
+                      <span className="text-stone-400"> für {assignment.get(d.key)!.coversFor!.name}</span>
+                    )}
                   </span>
                   <span className={`flex items-center gap-1.5 text-xs ${TONE_TEXT[st.tone]}`}>
                     <Dot className={TONE_DOT[st.tone]} />
@@ -128,6 +138,53 @@ export default async function Home() {
         </div>
         <p className="mt-2 text-xs text-stone-500">
           Geht an die zuständige Person, Frist 24 Stunden. Ausgegraut: Hinweis läuft bereits oder wurde gerade erledigt.
+        </p>
+      </Card>
+
+      <Card title="Abwesenheit">
+        {upcomingAbsences.length > 0 && (
+          <ul className="-my-1 mb-2 divide-y divide-stone-100">
+            {upcomingAbsences.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  {s.memberById.get(a.member_id)?.name} · {shortDate(a.start_date)} – {shortDate(a.end_date)}
+                </span>
+                {(a.member_id === me.id || me.is_admin) && (
+                  <form action={deleteAbsence}>
+                    <input type="hidden" name="absenceId" value={a.id} />
+                    <button className="text-xs text-stone-500 underline hover:text-stone-800">Entfernen</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <details>
+          <summary className="cursor-pointer text-sm text-stone-700">Abwesenheit eintragen</summary>
+          <form action={addAbsence} className="mt-3 space-y-2">
+            {me.is_admin && (
+              <select name="memberId" defaultValue={me.id} className="w-full rounded-md border border-stone-300 bg-white p-2 text-sm">
+                {s.members.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </select>
+            )}
+            <div className="flex gap-2">
+              <label className="flex-1 text-xs text-stone-500">
+                Von
+                <input type="date" name="startDate" required className="mt-1 w-full rounded-md border border-stone-300 p-2 text-sm text-stone-900" />
+              </label>
+              <label className="flex-1 text-xs text-stone-500">
+                Bis
+                <input type="date" name="endDate" required className="mt-1 w-full rounded-md border border-stone-300 p-2 text-sm text-stone-900" />
+              </label>
+            </div>
+            <Button>Eintragen</Button>
+          </form>
+        </details>
+        <p className="mt-2 text-xs text-stone-500">
+          Ab 7 Tagen Abwesenheit in einer Periode hast du dort keinen Dienst. Der Flur entfällt dann, und wer Flur
+          hätte, übernimmt deinen Dienst.
         </p>
       </Card>
     </>

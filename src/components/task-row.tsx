@@ -17,6 +17,22 @@ export function TaskRow({ s, task, showButton, showAssignee }: {
   const overdue = isOverdue(s, task);
   const from = task.created_by ? s.memberById.get(task.created_by)?.name : null;
   const who = showAssignee ? `${s.memberById.get(task.assignee_id)?.name} · ` : "";
+  const waitingFor = s.blockedBy(task);
+  if (waitingFor) {
+    return (
+      <li className="py-2.5">
+        <div className="text-sm font-medium text-stone-400">
+          {who}
+          {template.name}
+          {task.slot === 1 ? " (Woche 2)" : ""}
+        </div>
+        <div className="text-xs text-stone-500">
+          Wartet: {s.memberById.get(waitingFor.assignee_id)?.name} muss das aus Periode {waitingFor.period_index + 1} erst
+          nachholen
+        </div>
+      </li>
+    );
+  }
   return (
     <li className="flex items-center gap-3 py-2.5">
       <div className="min-w-0 flex-1">

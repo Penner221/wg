@@ -34,6 +34,7 @@ export async function completeTask(formData: FormData) {
   const task = data as Task;
   if (!task || task.done_at) return;
   if (task.assignee_id !== me.id && !me.is_admin) throw new Error("Nicht deine Aufgabe");
+  if ((await loadState()).blockedBy(task)) throw new Error("Vorgänger muss die Aufgabe erst nachholen");
 
   await client.from("tasks").update({ done_at: new Date().toISOString(), done_by: me.id }).eq("id", id);
 
@@ -152,5 +153,43 @@ export async function updateStartDate(formData: FormData) {
   // Changing the start re-plans the whole rotation (meant for before go-live)
   await client.from("settings").update({ start_date: date }).eq("id", 1);
   await client.from("tasks").delete().is("created_by", null);
+  refreshAll();
+}
+
+/**
+ * Absences change who has which duty. Scheduled tasks that are not yet due are
+ * deleted so they get re-created for the new assignment; anything already due stays.
+ */
+async function replanOpenTasks() {
+  const state = await loadState();
+  await db()
+    .from("tasks")
+    .delete()
+    .is("created_by", null)
+    .is("done_at", null)
+    .gte("period_index", state.period)
+    .gt("due_at", state.now.toISOString());
+}
+
+export async function addAbsence(formData: FormData) {
+  const me = await requireMember();
+  const memberId = me.is_admin ? String(formData.get("memberId") || me.id) : me.id;
+  const start = String(formData.get("startDate"));
+  const end = String(formData.get("endDate"));
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (!iso.test(start) || !iso.test(end) || end < start) throw new Error("Ungültiger Zeitraum");
+  await db().from("absences").insert({ member_id: memberId, start_date: start, end_date: end, created_by: me.id });
+  await replanOpenTasks();
+  refreshAll();
+}
+
+export async function deleteAbsence(formData: FormData) {
+  const me = await requireMember();
+  const id = String(formData.get("absenceId"));
+  const { data } = await db().from("absences").select("member_id").eq("id", id).single();
+  if (!data) return;
+  if (data.member_id !== me.id && !me.is_admin) throw new Error("Nicht deine Abwesenheit");
+  await db().from("absences").delete().eq("id", id);
+  await replanOpenTasks();
   refreshAll();
 }

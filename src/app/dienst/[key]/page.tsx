@@ -35,9 +35,9 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
       <Card>
         <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
           <dt className="text-stone-500">Zuständig</dt>
-          <dd className="font-medium">{holder?.id === me.id ? "Du" : holder?.name}</dd>
+          <dd className="font-medium">{holder ? (holder.id === me.id ? "Du" : holder.name) : "Entfällt diese Periode"}</dd>
           <dt className="text-stone-500">Nächste Periode</dt>
-          <dd>{next?.name}</dd>
+          <dd>{next?.name ?? "Entfällt"}</dd>
           <dt className="text-stone-500">Zuletzt erledigt</dt>
           <dd>{lastDone ? daysAgo(lastDone, s.now) : "noch nie"}</dd>
         </dl>

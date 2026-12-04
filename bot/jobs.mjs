@@ -94,6 +94,16 @@ export async function reminderMessages() {
     const who = member.get(t.assignee_id);
     const tpl = template.get(t.template_key);
     if (!who || !tpl) continue;
+    // Same rule as the app: a task waits while the previous person still owes it from an earlier period.
+    const blocked = (tasks ?? []).some(
+      (o) =>
+        t.created_by === null &&
+        o.created_by === null &&
+        o.template_key === t.template_key &&
+        o.period_index < t.period_index &&
+        o.assignee_id !== t.assignee_id,
+    );
+    if (blocked) continue;
 
     let key = null;
     let text = null;
