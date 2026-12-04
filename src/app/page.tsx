@@ -12,7 +12,7 @@ export default async function Home() {
   if (s.period < 0) {
     return (
       <Card title={`Hallo ${me.name} 👋`}>
-        <p>Der Putzplan startet am {formatDate(periodStart(s.settings, 0))}.</p>
+        <p>Der Putzplan startet am {formatDate(periodStart(s.settings, 0))}</p>
         <p className="mt-2 text-sm text-stone-500">Deine erste Aufgabe siehst du dann hier.</p>
       </Card>
     );
