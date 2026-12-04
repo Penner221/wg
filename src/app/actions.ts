@@ -1,0 +1,156 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { db, type Member, type Task } from "@/lib/db";
+import { currentMember, hintLockReason, loadState } from "@/lib/data";
+import { euro } from "@/lib/rules";
+
+async function requireMember(): Promise<Member> {
+  const me = await currentMember();
+  if (!me) throw new Error("Nicht eingeloggt");
+  return me;
+}
+
+async function requireAdmin(): Promise<Member> {
+  const me = await requireMember();
+  if (!me.is_admin) throw new Error("Nur für Admins");
+  return me;
+}
+
+/** Writes a message to the outbox; the WhatsApp bot (phase 2) sends it. */
+async function notify(kind: string, payload: Record<string, unknown>) {
+  await db().from("notifications").insert({ kind, payload });
+}
+
+function refreshAll() {
+  revalidatePath("/", "layout");
+}
+
+export async function completeTask(formData: FormData) {
+  const me = await requireMember();
+  const id = String(formData.get("taskId"));
+  const client = db();
+  const { data } = await client.from("tasks").select("*").eq("id", id).single();
+  const task = data as Task;
+  if (!task || task.done_at) return;
+  if (task.assignee_id !== me.id && !me.is_admin) throw new Error("Nicht deine Aufgabe");
+
+  await client.from("tasks").update({ done_at: new Date().toISOString(), done_by: me.id }).eq("id", id);
+
+  const state = await loadState();
+  const done = state.tasks.find((t) => t.id === id)!;
+  const template = state.templateByKey.get(done.template_key)!;
+  await notify("task_done", {
+    member: state.memberById.get(done.assignee_id)?.name,
+    task: template.name,
+    fine: state.fine(done) > 0 ? euro(state.fine(done)) : null,
+  });
+  refreshAll();
+}
+
+const DUTY_HINTS: Record<string, string> = {
+  muell_hint: "muell",
+  pfand_hint: "pfand",
+  kueche_hint: "kueche",
+};
+
+export async function sendDutyHint(formData: FormData) {
+  const me = await requireMember();
+  const templateKey = String(formData.get("templateKey"));
+  const dutyKey = DUTY_HINTS[templateKey];
+  if (!dutyKey) throw new Error("Unbekannter Hinweis");
+
+  const state = await loadState();
+  if (hintLockReason(state, templateKey)) return;
+  const holder = state.dutyHolder(dutyKey, state.period)!;
+  const template = state.templateByKey.get(templateKey)!;
+  const due = new Date(state.now.getTime() + (template.hint_hours ?? 24) * 3600 * 1000);
+
+  await db().from("tasks").insert({
+    template_key: templateKey,
+    assignee_id: holder.id,
+    period_index: state.period,
+    due_at: due.toISOString(),
+    created_by: me.id,
+  });
+  await notify("hint", {
+    to: holder.name,
+    from: me.name,
+    task: template.name,
+    due: due.toISOString(),
+    roast_level: holder.roast_level,
+  });
+  refreshAll();
+}
+
+/** Kitchen person: targeted hint to one member (can be fined) or a broadcast to all (no fine). */
+export async function sendKitchenHint(formData: FormData) {
+  const me = await requireMember();
+  const state = await loadState();
+  if (state.dutyHolder("kueche", state.period)?.id !== me.id) throw new Error("Nur die Küchenperson");
+
+  const target = String(formData.get("target"));
+  const note = String(formData.get("note") ?? "").trim() || null;
+
+  if (target === "all") {
+    await notify("kitchen_broadcast", { from: me.name, text: note ?? "Räumt euren Kram in der Küche weg!" });
+  } else {
+    const member = state.memberById.get(target);
+    if (!member || member.id === me.id) throw new Error("Ungültige Person");
+    const template = state.templateByKey.get("kueche_target")!;
+    const due = new Date(state.now.getTime() + (template.hint_hours ?? 24) * 3600 * 1000);
+    await db().from("tasks").insert({
+      template_key: "kueche_target",
+      assignee_id: member.id,
+      period_index: state.period,
+      due_at: due.toISOString(),
+      created_by: me.id,
+      note,
+    });
+    await notify("hint", {
+      to: member.name,
+      from: me.name,
+      task: template.name,
+      note,
+      due: due.toISOString(),
+      roast_level: member.roast_level,
+    });
+  }
+  refreshAll();
+}
+
+export async function recordPayment(formData: FormData) {
+  const me = await requireAdmin();
+  const memberId = String(formData.get("memberId"));
+  const amount = Math.round(parseFloat(String(formData.get("amount")).replace(",", ".")) * 100);
+  if (!memberId || !Number.isFinite(amount) || amount <= 0) return;
+  await db().from("payments").insert({ member_id: memberId, amount_cents: amount, created_by: me.id });
+  refreshAll();
+}
+
+export async function updateMembers(formData: FormData) {
+  await requireAdmin();
+  const client = db();
+  const { data } = await client.from("members").select("id");
+  for (const { id } of data ?? []) {
+    const name = String(formData.get(`name_${id}`) ?? "").trim();
+    const roast = Number(formData.get(`roast_${id}`));
+    const update: Record<string, unknown> = {};
+    if (name) update.name = name;
+    if ([0, 1, 2].includes(roast)) update.roast_level = roast;
+    if (Object.keys(update).length) await client.from("members").update(update).eq("id", id);
+  }
+  refreshAll();
+}
+
+export async function updateStartDate(formData: FormData) {
+  await requireAdmin();
+  const date = String(formData.get("startDate"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+  if (new Date(`${date}T12:00:00Z`).getUTCDay() !== 1) throw new Error("Startdatum muss ein Montag sein");
+  const client = db();
+  // Changing the start re-plans the whole rotation (meant for before go-live)
+  await client.from("settings").update({ start_date: date }).eq("id", 1);
+  await client.from("tasks").delete().is("created_by", null);
+  refreshAll();
+}

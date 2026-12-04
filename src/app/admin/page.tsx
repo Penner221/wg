@@ -1,0 +1,68 @@
+import { headers } from "next/headers";
+import { updateMembers, updateStartDate } from "../actions";
+import { Button, Card, NotLoggedIn } from "@/components/ui";
+import { currentMember, loadState } from "@/lib/data";
+
+const ROAST_LEVELS = ["Ton: normal", "Ton: frech", "Ton: pöbeln"];
+
+export default async function Admin() {
+  const me = await currentMember();
+  if (!me) return <NotLoggedIn />;
+  if (!me.is_admin) return <Card title="Admin">Nur für Admins.</Card>;
+  const s = await loadState();
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
+
+  return (
+    <>
+      <Card title="Mitbewohner">
+        <p className="mb-3 text-sm text-stone-500">
+          Reihenfolge = Rotation: Wer oben steht, startet mit Küche, dann Flur, Bad, Müll, Pfand.
+          Namen in der gewünschten Reihenfolge eintragen, bevor die Links verschickt werden.
+        </p>
+        <form action={updateMembers} className="space-y-3">
+          {s.members.map((m, i) => (
+            <div key={m.id} className="rounded-xl bg-stone-50 p-3">
+              <div className="flex gap-2">
+                <span className="pt-2 text-sm text-stone-500">{i + 1}.</span>
+                <input
+                  name={`name_${m.id}`}
+                  defaultValue={m.name}
+                  className="min-w-0 flex-1 rounded-xl border border-stone-300 p-2"
+                />
+                <select
+                  name={`roast_${m.id}`}
+                  defaultValue={m.roast_level}
+                  className="w-28 shrink-0 rounded-xl border border-stone-300 p-2 text-sm"
+                >
+                  {ROAST_LEVELS.map((label, level) => (
+                    <option key={level} value={level}>{label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="mt-2 break-all text-xs text-stone-500">
+                Login-Link: <code>{origin}/login/{m.login_token}</code>
+              </div>
+            </div>
+          ))}
+          <Button>Speichern</Button>
+        </form>
+      </Card>
+
+      <Card title="Start">
+        <form action={updateStartDate} className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            name="startDate"
+            defaultValue={s.settings.start_date}
+            className="rounded-xl border border-stone-300 p-2"
+          />
+          <Button>Speichern</Button>
+        </form>
+        <p className="mt-2 text-xs text-stone-500">
+          Muss ein Montag sein. Nur vor dem Start ändern: Der Plan wird dabei komplett neu berechnet.
+        </p>
+      </Card>
+    </>
+  );
+}
