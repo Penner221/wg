@@ -135,7 +135,7 @@ async function handleIncoming(msg) {
       console.error("Image download failed:", error.message);
     }
   }
-  const reply = await answer({ senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted, image });
+  const reply = await answer({ senderKey, senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted, image });
   if (DRY_RUN) console.log(`[dry run reply]\n${reply}\n`);
   else await sock.sendMessage(groupJid, { text: reply }, { quoted: msg });
 }

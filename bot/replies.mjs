@@ -12,7 +12,7 @@ const PER_PERSON_GAP = 20 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
-  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|lappen|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt/i;
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -97,7 +97,26 @@ async function planFacts(now = new Date()) {
 }
 
 /** Builds the bot's answer to one incoming group message. */
-export async function answer({ senderNumber, pushName, text, quoted, image = null }) {
+// Short memory per person, so friendliness can build up over a few messages. Lost on restart, which is fine.
+const HISTORY_TURNS = 8;
+const HISTORY_TTL = 3 * 3600 * 1000;
+const histories = new Map();
+
+function recall(key, now = Date.now()) {
+  const h = (histories.get(key) ?? []).filter((e) => now - e.at < HISTORY_TTL);
+  histories.set(key, h);
+  return h;
+}
+
+export async function answer({ senderKey, senderNumber, pushName, text, quoted, image = null }) {
+  const reply = await compose({ senderKey, senderNumber, pushName, text, quoted, image });
+  const h = recall(senderKey);
+  h.push({ from: "them", text: text || "(Bild)", at: Date.now() }, { from: "bot", text: reply, at: Date.now() });
+  histories.set(senderKey, h.slice(-HISTORY_TURNS));
+  return reply;
+}
+
+async function compose({ senderKey, senderNumber, pushName, text, quoted, image }) {
   const { text: facts, members } = await planFacts();
   const num = digits(senderNumber);
   const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
@@ -112,6 +131,7 @@ export async function answer({ senderNumber, pushName, text, quoted, image = nul
       facts: aboutPlan ? facts : null,
       roastLevel: member?.roast_level ?? 1,
       image,
+      history: recall(senderKey),
     },
     `${sender}, ich hab grad echt keinen Nerv für dich.`,
   );
