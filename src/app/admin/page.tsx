@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { updateMembers, updateStartDate } from "../actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
@@ -47,6 +48,10 @@ export default async function Admin() {
           ))}
           <Button>Speichern</Button>
         </form>
+      </Card>
+
+      <Card title="WhatsApp-Bot">
+        <Link href="/admin/whatsapp" className="text-sm underline">Status und Kopplung</Link>
       </Card>
 
       <Card title="Start">

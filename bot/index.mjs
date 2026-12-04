@@ -1,7 +1,9 @@
 // WhatsApp bot for the WG cleaning plan: posts app events and reminders into the group.
-// First start: set WA_PAIR_NUMBER to get a pairing code, or scan the QR code shown in the log.
+// First start: scan the QR code shown in the web app (Verwaltung > WhatsApp), or set WA_PAIR_NUMBER for a pairing code.
 import makeWASocket, { Browsers, DisconnectReason, useMultiFileAuthState } from "baileys";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { outboxMessages, quietHours, reminderMessages } from "./jobs.mjs";
@@ -15,9 +17,17 @@ const REMINDERS_EVERY = 15 * 60 * 1000;
 let sock = null;
 let groupJid = null;
 let ready = false;
+const AUTH_DIR = fileURLToPath(new URL("./auth", import.meta.url));
+const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
+
+/** Shares the pairing QR code and connection state with the web app. */
+async function setStatus(values) {
+  const { error } = await db.from("bot_status").update({ ...values, updated_at: new Date().toISOString() }).eq("id", 1);
+  if (error) console.error("Status update failed:", error.message);
+}
 
 async function connect() {
-  const { state, saveCreds } = await useMultiFileAuthState(fileURLToPath(new URL("./auth", import.meta.url)));
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   sock = makeWASocket({
     auth: state,
     logger: pino({ level: "warn" }),
@@ -35,18 +45,23 @@ async function connect() {
         console.log(`\nPairing code: ${code}\nWhatsApp Business > Verknüpfte Geräte > Mit Telefonnummer verknüpfen\n`);
       } else if (!PAIR_NUMBER) {
         qrcode.generate(qr, { small: true });
+        await setStatus({ qr, connected: false });
       }
     }
     if (connection === "open") {
       console.log("WhatsApp connected");
+      await setStatus({ qr: null, connected: true });
       await findGroup();
       ready = true;
     }
     if (connection === "close") {
       ready = false;
+      await setStatus({ connected: false });
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
-        console.error("Logged out. Delete bot/auth and pair again.");
+        // Unlinked on the phone: forget the session so the next start shows a new QR code
+        console.error("Logged out, removing session for re-pairing");
+        fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         process.exit(1);
       }
       console.log(`Connection closed (${code}), reconnecting in 5 s`);
