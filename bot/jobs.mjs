@@ -79,7 +79,7 @@ export async function reminderMessages() {
   await fetch(`${APP_URL}/api/tick`).catch((e) => console.error("tick failed:", e.message));
 
   const [{ data: tasks }, { data: members }, { data: templates }] = await Promise.all([
-    db.from("tasks").select("*").is("done_at", null).is("created_by", null),
+    db.from("tasks").select("*").is("done_at", null),
     db.from("members").select("*"),
     db.from("task_templates").select("*"),
   ]);
@@ -97,7 +97,8 @@ export async function reminderMessages() {
 
     let key = null;
     let text = null;
-    if (due > now && due - now < 24 * HOUR) {
+    // Hints already got a message when they were sent, so only scheduled tasks get the 24 h reminder.
+    if (t.created_by === null && due > now && due - now < 24 * HOUR) {
       key = `soon:${t.id}`;
       if (state.sent[key]) continue;
       const line = await rudeLine(
