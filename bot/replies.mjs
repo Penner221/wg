@@ -11,6 +11,8 @@ const DAY = 24 * 3600 * 1000;
 const PER_PERSON_GAP = 20 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
+const PLAN_WORDS =
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|lappen|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -95,8 +97,16 @@ export async function answer({ senderNumber, pushName, text, quoted }) {
   const num = digits(senderNumber);
   const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
   const sender = member?.name ?? pushName ?? "Jemand";
+  // Plan facts only for plan questions; otherwise the model drags every chat back to cleaning.
+  const aboutPlan = PLAN_WORDS.test(text);
   return replyLine(
-    { sender, text, quoted, facts, roastLevel: member?.roast_level ?? 1 },
-    `${sender}, schau in die App: ${APP_URL}`,
+    {
+      sender,
+      text,
+      quoted: aboutPlan ? quoted : null,
+      facts: aboutPlan ? facts : null,
+      roastLevel: member?.roast_level ?? 1,
+    },
+    `${sender}, ich hab grad echt keinen Nerv für dich.`,
   );
 }
