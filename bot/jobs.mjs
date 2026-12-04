@@ -65,6 +65,9 @@ export async function outboxMessages() {
         `${p.member} hat ${p.task} endlich gemacht. Zu spät.`,
       );
       text = `${line}\n💸 Strafe: ${p.fine}`;
+    } else if (n.kind === "announcement") {
+      // Posted word for word, e.g. a welcome message from the admin
+      text = p.text;
     } else if (n.kind === "kitchen_broadcast") {
       text = `📢 Küchendienst (${p.from}): ${p.text}`;
     }
