@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { addAbsence, deleteAbsence, sendDutyHint, sendKitchenHint } from "./actions";
+import { addAbsence, deleteAbsence, sendDutyHint, sendKitchenHint, updateProfile } from "./actions";
 import { TaskRow } from "@/components/task-row";
 import { Button, Card, Dot, NotLoggedIn } from "@/components/ui";
 import { currentMember, hintLockReason, loadState } from "@/lib/data";
@@ -20,11 +20,65 @@ export default async function Home() {
   if (!me) return <NotLoggedIn />;
   const s = await loadState();
 
-  if (s.period < 0) {
+  const hasDefaultName = /^Person \d+$/.test(me.name);
+
+  const profileForm = (
+    <form action={updateProfile} className="space-y-2">
+      <label className="block text-xs text-stone-500">
+        Name
+        <input
+          name="name"
+          required
+          minLength={2}
+          maxLength={30}
+          defaultValue={hasDefaultName ? "" : me.name}
+          placeholder="Dein Vorname"
+          className="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm text-stone-900"
+        />
+      </label>
+      <label className="block text-xs text-stone-500">
+        WhatsApp-Nummer (optional)
+        <input
+          name="phone"
+          type="tel"
+          defaultValue={me.phone ? `+${me.phone}` : ""}
+          placeholder="0151 …"
+          className="mt-1 w-full rounded-md border border-stone-300 bg-white p-2 text-sm text-stone-900"
+        />
+      </label>
+      <p className="text-xs text-stone-500">Mit Nummer erkennt dich der Bot, wenn du ihm in der Gruppe schreibst.</p>
+      <Button>Speichern</Button>
+    </form>
+  );
+
+  // First visit: everyone starts as "Person N" and names themselves.
+  if (hasDefaultName) {
     return (
-      <Card title="Putzplan">
-        <p className="text-sm">Der Putzplan startet am {formatDate(periodStart(s.settings, 0))}.</p>
+      <Card title="Willkommen">
+        <p className="mb-3 text-sm">Wie heißt du? So erscheinst du im Putzplan und beim Bot.</p>
+        {profileForm}
       </Card>
+    );
+  }
+
+  // Before the start date: show when it begins and each person's first duty.
+  if (s.period < 0) {
+    const firstDuty = s.duties.find((d) => s.dutyHolder(d.key, 0)?.id === me.id);
+    return (
+      <>
+        <Card title="Putzplan">
+          <p className="text-sm">
+            Der Putzplan startet am {formatDate(periodStart(s.settings, 0))}.
+            {firstDuty && <> Dein erster Dienst: <span className="font-medium">{firstDuty.name}</span>.</>}
+          </p>
+        </Card>
+        <Card title="Profil">
+          <details>
+            <summary className="cursor-pointer text-sm text-stone-700">Name und Nummer ändern</summary>
+            <div className="mt-3">{profileForm}</div>
+          </details>
+        </Card>
+      </>
     );
   }
 
@@ -186,6 +240,13 @@ export default async function Home() {
           Ab 7 Tagen Abwesenheit in einer Periode hast du dort keinen Dienst. Der Flur entfällt dann, und wer Flur
           hätte, übernimmt deinen Dienst.
         </p>
+      </Card>
+
+      <Card title="Profil">
+        <details>
+          <summary className="cursor-pointer text-sm text-stone-700">Name und Nummer ändern</summary>
+          <div className="mt-3">{profileForm}</div>
+        </details>
       </Card>
     </>
   );

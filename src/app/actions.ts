@@ -129,6 +129,25 @@ export async function recordPayment(formData: FormData) {
   refreshAll();
 }
 
+/** Everyone sets their own name and (optional) WhatsApp number, so the bot knows who is writing. */
+export async function updateProfile(formData: FormData) {
+  const me = await requireMember();
+  const name = String(formData.get("name") ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 30) throw new Error("Name muss 2 bis 30 Zeichen haben");
+  const client = db();
+  const { data: others } = await client.from("members").select("id, name").neq("id", me.id);
+  if ((others ?? []).some((o) => o.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error("Den Namen hat schon jemand");
+  }
+  // Store numbers as international digits: 0151... and +49151... both become 49151...
+  let phone: string | null = String(formData.get("phone") ?? "").replace(/\D/g, "");
+  if (phone.startsWith("00")) phone = phone.slice(2);
+  else if (phone.startsWith("0")) phone = "49" + phone.slice(1);
+  if (phone.length < 8) phone = null;
+  await client.from("members").update({ name, phone }).eq("id", me.id);
+  refreshAll();
+}
+
 export async function updateMembers(formData: FormData) {
   await requireAdmin();
   const client = db();

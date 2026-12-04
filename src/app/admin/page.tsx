@@ -19,7 +19,7 @@ export default async function Admin() {
       <Card title="Mitbewohner">
         <p className="mb-3 text-sm text-stone-500">
           Reihenfolge = Rotation: Wer oben steht, startet mit Küche, dann Flur, Bad, Müll, Pfand.
-          Namen in der gewünschten Reihenfolge eintragen, bevor die Links verschickt werden.
+          Namen tragen alle beim ersten Öffnen ihres Links selbst ein; hier kannst du sie korrigieren.
         </p>
         <form action={updateMembers} className="space-y-3">
           {s.members.map((m, i) => (
