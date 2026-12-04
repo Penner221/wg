@@ -13,7 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { outboxMessages, quietHours, reminderMessages } from "./jobs.mjs";
-import { allowReply, answer } from "./replies.mjs";
+import { answer, markReplied, replyDelay } from "./replies.mjs";
 
 const GROUP_NAME = process.env.WA_GROUP_NAME;
 const PAIR_NUMBER = process.env.WA_PAIR_NUMBER; // digits only, e.g. 4915112345678
@@ -120,8 +120,34 @@ async function handleIncoming(msg) {
   // In groups the sender is often a LID; the phone-number form is in participantAlt / participantPn.
   const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant].find((j) => j?.endsWith("@s.whatsapp.net"));
   const senderKey = msg.key.participant ?? pn ?? "unknown";
-  if (!allowReply(senderKey)) return;
+  scheduleReply(senderKey, () => respond(msg, m, ctx, text, repliedToBot, pn, senderKey));
+}
 
+// One waiting reply per person: messages sent in quick succession are not dropped,
+// the newest one gets answered as soon as the short per-person pause is over.
+const pending = new Map();
+function scheduleReply(senderKey, job) {
+  const wait = replyDelay(senderKey);
+  if (wait === null) return; // daily budget used up
+  const waiting = pending.get(senderKey);
+  if (waiting) {
+    waiting.job = job;
+    return;
+  }
+  const run = (j) => {
+    markReplied(senderKey);
+    j().catch((error) => console.error("Reply failed:", error));
+  };
+  if (wait === 0) return run(job);
+  const entry = { job };
+  pending.set(senderKey, entry);
+  setTimeout(() => {
+    pending.delete(senderKey);
+    run(entry.job);
+  }, wait);
+}
+
+async function respond(msg, m, ctx, text, repliedToBot, pn, senderKey) {
   const quoted = repliedToBot
     ? (ctx.quotedMessage?.conversation ?? ctx.quotedMessage?.extendedTextMessage?.text ?? null)
     : null;

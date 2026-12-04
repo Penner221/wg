@@ -8,7 +8,7 @@ const APP_URL = process.env.APP_URL ?? "https://wg-putzplan-lucid-6138.vercel.ap
 const DAY = 24 * 3600 * 1000;
 
 // Limits so a chat game can't run up the API bill.
-const PER_PERSON_GAP = 20 * 1000;
+const PER_PERSON_GAP = 10 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
@@ -29,15 +29,18 @@ const dayLabel = (d) =>
   new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" }).format(d);
 const digits = (s) => (s ?? "").replace(/\D/g, "");
 
-/** Returns false when this sender or the whole group has used up the reply budget. */
-export function allowReply(senderKey, now = Date.now()) {
+/** Milliseconds until this sender may get the next reply (0 = now), or null when the daily budget is used up. */
+export function replyDelay(senderKey, now = Date.now()) {
   const date = berlinDate(new Date(now));
   if (today.date !== date) today = { date, count: 0 };
-  if (today.count >= MAX_PER_DAY) return false;
-  if (now - (lastReply.get(senderKey) ?? 0) < PER_PERSON_GAP) return false;
+  if (today.count >= MAX_PER_DAY) return null;
+  return Math.max(0, (lastReply.get(senderKey) ?? 0) + PER_PERSON_GAP - now);
+}
+
+/** Counts a reply against the budgets. */
+export function markReplied(senderKey, now = Date.now()) {
   lastReply.set(senderKey, now);
   today.count++;
-  return true;
 }
 
 /** Plain-text facts about the current state of the plan. */
