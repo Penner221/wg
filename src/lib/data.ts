@@ -71,9 +71,12 @@ export async function loadState() {
   const templates = (templatesRes.data ?? []) as Template[];
   const absences = (absencesRes.data ?? []) as Absence[];
 
-  const period = periodIndexAt(settings, now);
+  // Before the start date the app shows period 1 as a preview: same layout, planned tasks, nothing to tick off.
+  const realPeriod = periodIndexAt(settings, now);
+  const preview = realPeriod < 0;
+  const period = Math.max(realPeriod, 0);
   const planner = makePlanner(settings, members, duties, absences);
-  await ensureScheduledTasks(settings, templates, period, planner.templateAssignee);
+  await ensureScheduledTasks(settings, templates, realPeriod, planner.templateAssignee);
 
   const [tasksRes, paymentsRes, broadcastsRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
@@ -85,7 +88,9 @@ export async function loadState() {
       .order("created_at", { ascending: false })
       .limit(3),
   ]);
-  const tasks = (tasksRes.data ?? []) as Task[];
+  const tasks = preview
+    ? plannedTasks(settings, templates, 0, planner.templateAssignee)
+    : ((tasksRes.data ?? []) as Task[]);
   const payments = (paymentsRes.data ?? []) as Payment[];
 
   const templateByKey = new Map(templates.map((t) => [t.key, t]));
@@ -135,6 +140,7 @@ export async function loadState() {
     absences,
     broadcasts: (broadcastsRes.data ?? []) as { id: string; payload: { from: string; text: string }; created_at: string }[],
     period,
+    preview,
     templateByKey,
     memberById,
     dutyHolder: planner.dutyHolder,
@@ -144,6 +150,35 @@ export async function loadState() {
     fine,
     accounts,
   };
+}
+
+/** Scheduled tasks of period p as they will be created, without saving them (for the preview). */
+function plannedTasks(
+  settings: Settings,
+  templates: Template[],
+  p: number,
+  templateAssignee: (t: Template, p: number) => Member | undefined,
+): Task[] {
+  return templates.flatMap((t) => {
+    const assignee = templateAssignee(t, p);
+    if (!assignee) return [];
+    return scheduledSlots(settings, t, p).map(
+      ({ slot, due }) =>
+        ({
+          id: `preview-${t.key}-${slot}`,
+          template_key: t.key,
+          assignee_id: assignee.id,
+          period_index: p,
+          slot,
+          due_at: due.toISOString(),
+          created_at: new Date(0).toISOString(),
+          created_by: null,
+          note: null,
+          done_at: null,
+          done_by: null,
+        }) satisfies Task,
+    );
+  });
 }
 
 async function ensureScheduledTasks(
@@ -185,7 +220,7 @@ async function ensureScheduledTasks(
 
 /** Lock reason for a duty hint button, or null if it can be sent. */
 export function hintLockReason(state: State, templateKey: string): string | null {
-  if (state.period < 0) return "Der Putzplan hat noch nicht begonnen";
+  if (state.preview) return "Der Putzplan hat noch nicht begonnen";
   const related = state.tasks.filter((t) => t.template_key === templateKey);
   if (related.some((t) => !t.done_at)) return "Hinweis läuft schon";
   const lastDone = related

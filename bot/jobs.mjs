@@ -76,10 +76,38 @@ export async function outboxMessages() {
   return out;
 }
 
+/** Start-of-period message: an AI one-liner plus the fixed duty list. */
+export async function periodAnnouncement(tick) {
+  const day = (iso) =>
+    new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" }).format(
+      new Date(iso),
+    );
+  const deadline = (iso) => day(new Date(new Date(iso).getTime() - 1).toISOString()); // due 00:00 = end of the day before
+  const first = tick.period === 0;
+  const line = await rudeLine(
+    first
+      ? "Der Putzplan startet heute zum allerersten Mal. Begrüß die WG und mach klar, dass ab jetzt geputzt wird."
+      : `Periode ${tick.period + 1} startet heute, die Dienste wechseln. Sag der WG, dass es weitergeht.`,
+    1,
+    first ? "Moin, der Putzplan startet heute. Ab jetzt wird geputzt." : `Neue Periode, neue Dienste.`,
+  );
+  const lines = tick.duties.map((d) => {
+    if (!d.member) return `• ${d.name}: entfällt`;
+    const cover = d.coversFor ? ` (für ${d.coversFor})` : "";
+    const dues = d.tasks.length
+      ? ` · bis ${[...new Set(d.tasks.map((t) => t.due).sort().map(deadline))].join(" und ")}`
+      : " · auf Hinweis";
+    return `• ${d.name}: ${d.member}${cover}${dues}`;
+  });
+  return `${line}\n\n📋 Periode ${tick.period + 1} (${day(tick.start)} – ${deadline(tick.end)})\n${lines.join("\n")}\n\n${APP_URL}`;
+}
+
 /** Reminders 24 h before a scheduled deadline and one notice when it is missed. */
 export async function reminderMessages() {
   // Opening the app's tick endpoint makes sure the tasks of a new period exist.
-  await fetch(`${APP_URL}/api/tick`).catch((e) => console.error("tick failed:", e.message));
+  const tick = await fetch(`${APP_URL}/api/tick`)
+    .then((r) => r.json())
+    .catch((e) => console.error("tick failed:", e.message));
 
   const [{ data: tasks }, { data: members }, { data: templates }] = await Promise.all([
     db.from("tasks").select("*").is("done_at", null),
@@ -91,6 +119,12 @@ export async function reminderMessages() {
   const state = loadState();
   const now = Date.now();
   const out = [];
+
+  // Once per period: who has which duty now, with deadlines. Runs on the first job after 8:00 on the start day.
+  if (tick && !tick.preview && tick.duties && !state.sent[`period:${tick.period}`]) {
+    const key = `period:${tick.period}`;
+    out.push({ text: await periodAnnouncement(tick), done: async () => { state.sent[key] = now; saveState(state); } });
+  }
 
   for (const t of tasks ?? []) {
     const due = new Date(t.due_at).getTime();

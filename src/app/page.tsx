@@ -61,27 +61,6 @@ export default async function Home() {
     );
   }
 
-  // Before the start date: show when it begins and each person's first duty.
-  if (s.period < 0) {
-    const firstDuty = s.duties.find((d) => s.dutyHolder(d.key, 0)?.id === me.id);
-    return (
-      <>
-        <Card title="Putzplan">
-          <p className="text-sm">
-            Der Putzplan startet am {formatDate(periodStart(s.settings, 0))}.
-            {firstDuty && <> Dein erster Dienst: <span className="font-medium">{firstDuty.name}</span>.</>}
-          </p>
-        </Card>
-        <Card title="Profil">
-          <details>
-            <summary className="cursor-pointer text-sm text-stone-700">Name und Nummer ändern</summary>
-            <div className="mt-3">{profileForm}</div>
-          </details>
-        </Card>
-      </>
-    );
-  }
-
   /** Scheduled tasks of the current period, anything overdue, and hints. */
   const isActive = (t: Task) =>
     t.created_by !== null || t.period_index === s.period || new Date(t.due_at) < s.now;
@@ -99,13 +78,19 @@ export default async function Home() {
 
   return (
     <>
+      {s.preview && (
+        <p className="rounded-md border border-stone-300 bg-white px-4 py-3 text-sm">
+          Vorschau: Der Putzplan startet am {formatDate(pStart)} Bis dahin kann noch nichts abgehakt werden.
+        </p>
+      )}
+
       {/* Summary: who, which period, own balance */}
       <section className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{me.name}</h1>
           <p className="text-sm text-stone-500">
-            Periode {s.period + 1} · {formatDate(pStart)} – {formatDate(new Date(pEnd.getTime() - 1))} · noch{" "}
-            {daysLeft} {daysLeft === 1 ? "Tag" : "Tage"}
+            Periode {s.period + 1} · {formatDate(pStart)} – {formatDate(new Date(pEnd.getTime() - 1))} ·{" "}
+            {s.preview ? "startet bald" : <>noch {daysLeft} {daysLeft === 1 ? "Tag" : "Tage"}</>}
           </p>
         </div>
         <Link href="/konto" className="text-right">
@@ -128,7 +113,7 @@ export default async function Home() {
             ))}
           </ul>
         )}
-        {myDuty?.key === "kueche" && (
+        {myDuty?.key === "kueche" && !s.preview && (
           <details className="mt-3 border-t border-stone-100 pt-3">
             <summary className="cursor-pointer text-sm text-stone-700">Küchen-Hinweis senden</summary>
             <form action={sendKitchenHint} className="mt-3 space-y-2">

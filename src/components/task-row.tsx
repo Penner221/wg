@@ -54,7 +54,7 @@ export function TaskRow({ s, task, showButton, showAssignee }: {
           </div>
         )}
       </div>
-      {showButton && !task.done_at && (
+      {showButton && !task.done_at && !s.preview && (
         <form action={completeTask}>
           <input type="hidden" name="taskId" value={task.id} />
           <Button>Erledigt</Button>

@@ -88,6 +88,7 @@ export async function sendDutyHint(formData: FormData) {
 export async function sendKitchenHint(formData: FormData) {
   const me = await requireMember();
   const state = await loadState();
+  if (state.preview) throw new Error("Der Putzplan hat noch nicht begonnen");
   if (state.dutyHolder("kueche", state.period)?.id !== me.id) throw new Error("Nur die Küchenperson");
 
   const target = String(formData.get("target"));
