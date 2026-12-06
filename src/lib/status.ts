@@ -42,8 +42,8 @@ export const TONE_DOT: Record<Tone, string> = {
 };
 
 export const TONE_TEXT: Record<Tone, string> = {
-  done: "text-stone-600",
-  open: "text-stone-600",
-  late: "text-red-700",
-  idle: "text-stone-400",
+  done: "text-brand",
+  open: "text-muted",
+  late: "font-medium text-danger",
+  idle: "text-muted",
 };

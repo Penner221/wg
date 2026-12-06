@@ -231,12 +231,36 @@ export async function deleteAbsence(formData: FormData) {
   refreshAll();
 }
 
-/** Adds something the WG needs to buy; the shopping person (Pfand duty) sees it in the app. */
+/**
+ * Adds what the WG needs to buy: any ticked quick picks plus free text. With "remember",
+ * the free text also becomes a quick pick for next time. Things already on the list aren't added twice.
+ */
 export async function addShoppingItem(formData: FormData) {
   const me = await requireMember();
+  const client = db();
   const text = String(formData.get("text") ?? "").trim().slice(0, 100);
-  if (!text) return;
-  await db().from("shopping_items").insert({ text, added_by: me.id, source: "app" });
+  const picks = formData.getAll("preset").map((x) => String(x).trim().slice(0, 100));
+  const wanted = [...new Set([...picks, text].filter(Boolean))];
+  if (wanted.length === 0) return;
+
+  const { data: open } = await client.from("shopping_items").select("text").is("done_at", null);
+  const have = new Set((open ?? []).map((x) => x.text.toLowerCase()));
+  const rows = wanted.filter((x) => !have.has(x.toLowerCase())).map((x) => ({ text: x, added_by: me.id, source: "app" }));
+  if (rows.length) await client.from("shopping_items").insert(rows);
+
+  if (text && formData.get("remember") === "on") {
+    const { count } = await client.from("shopping_presets").select("id", { count: "exact", head: true });
+    await client
+      .from("shopping_presets")
+      .upsert({ text: text.slice(0, 60), sort_order: count ?? 0 }, { onConflict: "text", ignoreDuplicates: true });
+  }
+  refreshAll();
+}
+
+/** Removes a quick pick from the shopping sheet. */
+export async function removeShoppingPreset(formData: FormData) {
+  await requireMember();
+  await db().from("shopping_presets").delete().eq("id", String(formData.get("presetId")));
   refreshAll();
 }
 

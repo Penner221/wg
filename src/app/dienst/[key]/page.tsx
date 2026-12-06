@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ChevronIcon } from "@/components/icons";
 import { TaskRow } from "@/components/task-row";
-import { Card, NotLoggedIn } from "@/components/ui";
+import { NotLoggedIn, PageHeader, SectionTitle } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 import { daysAgo, formatDate } from "@/lib/rules";
 import { dutyTasks, isOverdue } from "@/lib/status";
@@ -25,59 +26,68 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
     .sort((a, b) => (b.done_at ?? b.due_at).localeCompare(a.done_at ?? a.due_at))
     .slice(0, 6);
 
+  const facts: [string, string][] = [
+    ["Zuständig", holder ? (holder.id === me.id ? "Du" : holder.name) : "Entfällt diese Periode"],
+    ["Nächste Periode", next?.name ?? "Entfällt"],
+    ["Zuletzt erledigt", lastDone ? daysAgo(lastDone, s.now) : "noch nie"],
+  ];
+
   return (
     <>
       <div>
-        <Link href="/" className="text-sm text-stone-500 hover:text-stone-800">‹ Übersicht</Link>
-        <h1 className="mt-1 text-xl font-semibold tracking-tight">{duty.name}</h1>
+        <Link href="/plan" className="inline-flex h-10 items-center gap-1 text-[15px] font-medium text-brand">
+          <span className="rotate-180"><ChevronIcon size={16} strokeWidth={2} /></span>Plan
+        </Link>
+        <PageHeader title={duty.name} />
       </div>
 
-      <Card>
-        <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
-          <dt className="text-stone-500">Zuständig</dt>
-          <dd className="font-medium">{holder ? (holder.id === me.id ? "Du" : holder.name) : "Entfällt diese Periode"}</dd>
-          <dt className="text-stone-500">Nächste Periode</dt>
-          <dd>{next?.name ?? "Entfällt"}</dd>
-          <dt className="text-stone-500">Zuletzt erledigt</dt>
-          <dd>{lastDone ? daysAgo(lastDone, s.now) : "noch nie"}</dd>
-        </dl>
-      </Card>
+      <dl className="divide-y divide-line-soft rounded-2xl border border-line bg-white">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3 px-4 py-3 text-[15px]">
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {scheduled.length > 0 && (
-        <Card title="Diese Periode">
-          <ul className="-my-1 divide-y divide-stone-100">
+        <section>
+          <SectionTitle>Diese Periode</SectionTitle>
+          <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-white">
             {scheduled.map((t) => (
               <TaskRow key={t.id} s={s} task={t} showButton={t.assignee_id === me.id} />
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       {(openHints.length > 0 || leftovers.length > 0) && (
-        <Card title="Noch offen">
-          <ul className="-my-1 divide-y divide-stone-100">
+        <section>
+          <SectionTitle>Noch offen</SectionTitle>
+          <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-white">
             {[...openHints, ...leftovers].map((t) => (
               <TaskRow key={t.id} s={s} task={t} showAssignee showButton={t.assignee_id === me.id} />
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       {history.length > 0 && (
-        <Card title="Verlauf">
-          <ul className="space-y-1 text-sm">
+        <section>
+          <SectionTitle>Verlauf</SectionTitle>
+          <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-white">
             {history.map((t) => (
-              <li key={t.id} className="flex justify-between gap-2">
+              <li key={t.id} className="flex justify-between gap-2 px-4 py-3 text-[15px]">
                 <span>
                   {s.memberById.get(t.assignee_id)?.name} · {s.templateByKey.get(t.template_key)?.name}
                 </span>
-                <span className={`tabular-nums ${t.done_at ? "text-stone-500" : "text-red-700"}`}>
+                <span className={`tabular-nums ${t.done_at ? "text-muted" : "font-medium text-danger"}`}>
                   {t.done_at ? formatDate(t.done_at) : "überfällig"}
                 </span>
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       )}
     </>
   );
