@@ -120,6 +120,7 @@ async function handleIncoming(msg) {
   // In groups the sender is often a LID; the phone-number form is in participantAlt / participantPn.
   const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant].find((j) => j?.endsWith("@s.whatsapp.net"));
   const senderKey = msg.key.participant ?? pn ?? "unknown";
+  console.log(`Reply requested by ${msg.pushName ?? senderKey}`);
   scheduleReply(senderKey, () => respond(msg, m, ctx, text, repliedToBot, pn, senderKey));
 }
 
