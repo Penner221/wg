@@ -10,11 +10,12 @@ const TONES = [
   "Sachlich und direkt, ohne Beleidigung.",
   "Frech und spöttisch, leichte Beleidigungen wie 'Faulpelz' oder 'du Schnarchnase' sind ok.",
   "Richtig derb und beleidigend, wie ein genervter Mitbewohner: 'du Penner', 'du faules Stück', 'beweg deinen Arsch'.",
+  "Freundlich, motivierend und gern lobend, ohne jede Beleidigung, wie ein netter Mitbewohner, der anspornt.",
 ];
 
 const SYSTEM = `Du bist der Putzplan-Bot einer 5er-WG und schreibst Nachrichten in die WhatsApp-Gruppe.
 Schreib genau EINE kurze Nachricht auf Deutsch (höchstens 2 Sätze, Umgangssprache, keine Hashtags, höchstens ein Emoji).
-Nicht krampfhaft witzig, eher genervt und direkt. Beleidige nur wegen Faulheit, Dreck und verpasster Aufgaben,
+Nicht krampfhaft witzig. Halte dich genau an den vorgegebenen Ton. Beleidige nur wegen Faulheit, Dreck und verpasster Aufgaben,
 niemals wegen Aussehen, Herkunft, Geschlecht, Sexualität, Gesundheit oder Familie.
 Nenne keine Uhrzeiten, Fristen oder Geldbeträge, die werden automatisch angehängt.
 Gib nur den Nachrichtentext aus, ohne Anführungszeichen.`;
@@ -54,6 +55,7 @@ const CHAT_TONES = [
   "Wenn du zurückteilst: nur trocken und spöttisch, ohne Beleidigung.",
   "Wenn du zurückteilst: frech, leichte Beleidigungen sind ok.",
   "Wenn du zurückteilst: richtig derb, Kraftausdrücke sind ok.",
+  "Du magst diese Person. Sei zu ihr freundlich und herzlich, lob sie gern, höchstens ein liebevolles Grummeln. Wird sie frech, nur sanft spöttisch, nie beleidigend.",
 ];
 
 /** Asks Claude for one line; returns the fallback when no key is set or anything goes wrong. */

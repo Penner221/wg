@@ -4,7 +4,13 @@ import { updateMembers, updateStartDate } from "../actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 
-const ROAST_LEVELS = ["Bot: sachlich", "Bot: frech", "Bot: derb"];
+// Stored values: 0 sachlich, 1 frech, 2 derb, 3 freundlich (added later, hence the odd number)
+const ROAST_LEVELS: [number, string][] = [
+  [3, "Bot: freundlich"],
+  [0, "Bot: sachlich"],
+  [1, "Bot: frech"],
+  [2, "Bot: derb"],
+];
 
 export default async function Admin() {
   const me = await currentMember();
@@ -36,7 +42,7 @@ export default async function Admin() {
                   defaultValue={m.roast_level}
                   className="w-28 shrink-0 rounded-md border border-stone-300 p-2 text-sm"
                 >
-                  {ROAST_LEVELS.map((label, level) => (
+                  {ROAST_LEVELS.map(([level, label]) => (
                     <option key={level} value={level}>{label}</option>
                   ))}
                 </select>

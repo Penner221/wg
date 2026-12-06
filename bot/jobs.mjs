@@ -57,11 +57,22 @@ export async function outboxMessages() {
         `${p.to}, ${p.from} sagt: ${p.task}. Mach hin.`,
       );
       text = `${line}\n➡️ ${p.task}${p.note ? ` („${p.note}“)` : ""} · bis ${when(p.due)}`;
-    } else if (n.kind === "task_done" && p.fine) {
-      // Only late completions get a comment; on-time ones would spam the group.
+    } else if (n.kind === "task_done" && !p.fine && p.scheduled && p.roast_level === 3) {
+      // Praise for on-time work, only for people set to "freundlich" (otherwise every tick would spam the group)
       const line = await rudeLine(
-        `${p.member} hat "${p.task}" endlich erledigt, aber zu spät. Kommentiere das spöttisch.`,
-        2,
+        `${p.member} hat "${p.task}" pünktlich erledigt. Lob ${p.member} dafür.`,
+        3,
+        `Stark, ${p.member}, ${p.task} ist erledigt.`,
+      );
+      text = `${line}
+✅ ${p.task}`;
+    } else if (n.kind === "task_done" && p.fine) {
+      // Late completions get a comment; on-time ones stay quiet unless the person is set to "freundlich".
+      const line = await rudeLine(
+        p.roast_level === 3
+          ? `${p.member} hat "${p.task}" erledigt, aber zu spät. Sag das freundlich, aber ehrlich.`
+          : `${p.member} hat "${p.task}" endlich erledigt, aber zu spät. Kommentiere das spöttisch.`,
+        p.roast_level ?? 2,
         `${p.member} hat ${p.task} endlich gemacht. Zu spät.`,
       );
       text = `${line}\n💸 Strafe: ${p.fine}`;

@@ -41,10 +41,13 @@ export async function completeTask(formData: FormData) {
   const state = await loadState();
   const done = state.tasks.find((t) => t.id === id)!;
   const template = state.templateByKey.get(done.template_key)!;
+  const assignee = state.memberById.get(done.assignee_id);
   await notify("task_done", {
-    member: state.memberById.get(done.assignee_id)?.name,
+    member: assignee?.name,
     task: template.name,
     fine: state.fine(done) > 0 ? euro(state.fine(done)) : null,
+    scheduled: done.created_by === null,
+    roast_level: assignee?.roast_level,
   });
   refreshAll();
 }
@@ -162,7 +165,7 @@ export async function updateMembers(formData: FormData) {
     const roast = Number(formData.get(`roast_${id}`));
     const update: Record<string, unknown> = {};
     if (name) update.name = name;
-    if ([0, 1, 2].includes(roast)) update.roast_level = roast;
+    if ([0, 1, 2, 3].includes(roast)) update.roast_level = roast;
     if (formData.has(`phone_${id}`)) update.phone = normalizePhone(formData.get(`phone_${id}`));
     if (Object.keys(update).length) await client.from("members").update(update).eq("id", id);
   }
