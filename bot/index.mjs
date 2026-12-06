@@ -196,6 +196,20 @@ async function post(messages) {
       if (DRY_RUN) console.log(`[dry run]\n${m.text}\n`);
       else await sock.sendMessage(groupJid, { text: m.text });
     }
+    if (m.document) {
+      // Only files from the bot's own files/ folder, never arbitrary paths
+      const path = fileURLToPath(new URL(`./files/${encodeURIComponent(m.document.file.split(/[\\/]/).pop())}`, import.meta.url));
+      if (DRY_RUN) console.log(`[dry run document] ${path}`);
+      else if (!fs.existsSync(path)) console.error(`Attachment missing: ${path}`);
+      else {
+        await new Promise((r) => setTimeout(r, 1500));
+        await sock.sendMessage(groupJid, {
+          document: fs.readFileSync(path),
+          mimetype: m.document.fileName.endsWith(".pdf") ? "application/pdf" : "application/octet-stream",
+          fileName: m.document.fileName,
+        });
+      }
+    }
     await m.done();
     await new Promise((r) => setTimeout(r, 1500)); // don't fire messages in a burst
   }

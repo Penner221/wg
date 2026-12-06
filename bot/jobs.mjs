@@ -51,6 +51,7 @@ export async function outboxMessages() {
   for (const n of data) {
     const p = n.payload;
     let text = null;
+    let document = null;
     if (n.kind === "hint") {
       const line = await rudeLine(
         `${p.from} hat ${p.to} darauf hingewiesen: "${p.task}"${p.note ? ` (Notiz: ${p.note})` : ""}. Fordere ${p.to} auf, das sofort zu erledigen.`,
@@ -80,6 +81,8 @@ export async function outboxMessages() {
     } else if (n.kind === "announcement") {
       // Posted word for word, e.g. a welcome message from the admin
       text = p.text;
+      // Optional attachment from the bot's files/ folder, e.g. a PDF guide
+      if (p.file) document = { file: p.file, fileName: p.fileName ?? p.file };
     } else if (n.kind === "kitchen_broadcast") {
       text = `📢 Küchendienst (${p.from}): ${p.text}`;
     } else if (n.kind === "rule_proposed") {
@@ -108,7 +111,7 @@ export async function outboxMessages() {
         ? `⚖️ Entschieden: Die Strafe für ${p.culprit} bleibt (${p.fine} für „${p.rule}“).`
         : `⚖️ Entschieden: Die Strafe für ${p.culprit} wegen „${p.rule}“ ist aufgehoben.`;
     }
-    out.push({ text, done: () => db.from("notifications").update({ sent_at: new Date().toISOString() }).eq("id", n.id) });
+    out.push({ text, document, done: () => db.from("notifications").update({ sent_at: new Date().toISOString() }).eq("id", n.id) });
   }
   return out;
 }
