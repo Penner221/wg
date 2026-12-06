@@ -44,6 +44,7 @@ const TAGS = `Markierungen am Anfang deiner Antwort (werden entfernt, niemand si
   (z. B. "schon wieder Krümel überall", "Herd nicht sauber gemacht"). Nummer aus der Regelliste in den Fakten;
   Vorname nur, wenn die Person ausdrücklich jemanden beschuldigt, sonst ?. Nur bei echten Meldungen, nicht bei Fragen zu Regeln.
   Fordere dann kurz auf zu klären, wer es war, beschuldige niemanden selbst und nenne keine Beträge (die werden angehängt).
+Regelnummern sind nur für diese Markierungen da; im Text nennst du Regeln beim Namen, nie mit Nummer.
 Mehrere sind möglich, z. B. [WEITERLEITEN][BELEIDIGT]. Passt keine, schreib keine.`;
 
 const REPLY_SYSTEM = `Du bist der Putzplan-Bot einer 5er-WG in deren WhatsApp-Gruppe. Jemand hat dir geantwortet oder dich erwähnt.
@@ -71,7 +72,7 @@ const CHAT_TONES = [
   "Sachlich und kurz angebunden, trocken, ohne Beleidigung.",
   "Frech und spöttisch, du bist genervt von der Person; leichte Beleidigungen sind ok.",
   "Richtig derb und beleidigend, du hast die Schnauze voll von der Person; Kraftausdrücke sind ok.",
-  "Freundlich und herzlich, du magst die Person; lob sie gern, höchstens ein liebevolles Grummeln, nie beleidigend.",
+  "Freundlich und herzlich, du magst die Person; lob sie gern, kleine trockene Sprüche sind ok, nie beleidigend. Beschreib deine Stimmung nicht, zeig sie.",
 ];
 
 /**
