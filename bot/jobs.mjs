@@ -82,10 +82,46 @@ export async function outboxMessages() {
       text = p.text;
     } else if (n.kind === "kitchen_broadcast") {
       text = `📢 Küchendienst (${p.from}): ${p.text}`;
+    } else if (n.kind === "violation_reported") {
+      text = await violationReportText(p);
+    } else if (n.kind === "violation_fined") {
+      const line = await rudeLine(
+        `${p.culprit} bekommt eine Strafe, weil gegen die WG-Regel "${p.rule}" verstoßen wurde. Kommentiere das kurz.`,
+        p.roast_level,
+        `${p.culprit}, das kostet.`,
+      );
+      text = `${line}\n💸 ${p.culprit}: ${p.fine} für „${p.rule}“ (freigegeben von ${p.by}). Einspruch geht 48 h lang in der App.`;
+    } else if (n.kind === "violation_dropped") {
+      text = `✅ Meldung „${p.rule}“ wurde verworfen (${p.by}).`;
+    } else if (n.kind === "violation_disputed") {
+      text = `⚖️ ${p.culprit} legt Einspruch ein gegen „${p.rule}“${p.objection ? `: „${p.objection}“` : ""}. Der WG-Boss entscheidet.`;
+    } else if (n.kind === "violation_decided") {
+      text = p.keep
+        ? `⚖️ Entschieden: Die Strafe für ${p.culprit} bleibt (${p.fine} für „${p.rule}“).`
+        : `⚖️ Entschieden: Die Strafe für ${p.culprit} wegen „${p.rule}“ ist aufgehoben.`;
     }
     out.push({ text, done: () => db.from("notifications").update({ sent_at: new Date().toISOString() }).eq("id", n.id) });
   }
   return out;
+}
+
+/** Group message for a new rule violation report (from the app or from WhatsApp). */
+export async function violationReportText(p, line = null) {
+  line ??= await rudeLine(
+    `${p.from} meldet einen Verstoß gegen die WG-Regel "${p.rule}"${p.suspect ? `, Verdacht: ${p.suspect}` : ", wer es war, ist noch unklar"}. ` +
+      "Fordere die WG auf zu klären, wer es war. Beschuldige niemanden selbst.",
+    1,
+    "Regelverstoß! Wer war's?",
+  );
+  return [
+    line,
+    `🚨 Meldung von ${p.from}: ${p.rule} (${p.fine})`,
+    p.suspect ? `Verdacht: ${p.suspect}` : null,
+    p.note ? `„${p.note}“` : null,
+    `Klärt, wer es war. Dann gibt ${p.from} die Strafe in der App frei: ${APP_URL}/regeln`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Start-of-period message: an AI one-liner plus the fixed duty list. */

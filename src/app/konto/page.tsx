@@ -46,6 +46,14 @@ export default async function Konto() {
                       <span className="tabular-nums">{euro(cents)}</span>
                     </li>
                   ))}
+                  {a.ruleFines.map((v) => (
+                    <li key={v.id} className="flex justify-between gap-2">
+                      <span>
+                        {s.ruleById.get(v.rule_id)?.title ?? "Regelverstoß"}, {formatDate(v.fined_at ?? v.created_at)}
+                      </span>
+                      <span className="tabular-nums">{euro(v.fine_cents)}</span>
+                    </li>
+                  ))}
                   <li className="flex justify-between border-t border-stone-100 pt-1">
                     <span>Strafen gesamt / bezahlt</span>
                     <span className="tabular-nums">{euro(a.finesTotal)} / {euro(a.paid)}</span>
@@ -56,7 +64,7 @@ export default async function Konto() {
           ))}
         </ul>
         <p className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-500">
-          Offene Strafen steigen täglich, bis die Aufgabe erledigt ist. Bezahlt wird einmal im Monat in die WG-Kasse.
+          Offene Strafen für Aufgaben steigen täglich, bis die Aufgabe erledigt ist. Strafen für Regelverstöße sind fest. Bezahlt wird einmal im Monat in die WG-Kasse.
         </p>
       </Card>
 

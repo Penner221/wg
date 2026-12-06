@@ -68,3 +68,35 @@ export type Absence = {
   created_by: string | null;
   created_at: string;
 };
+
+export type HouseRule = {
+  id: string;
+  title: string;
+  description: string | null;
+  fine_cents: number;
+  reporters: "all" | "kueche"; // who may report a violation
+  sort_order: number;
+  active: boolean;
+  created_at: string;
+};
+
+/**
+ * A reported rule violation. "open": posted to the group, the WG works out who it was.
+ * "fined": counts on the culprit's account. "disputed": culprit objected, the admin decides.
+ * "dropped": no fine.
+ */
+export type Violation = {
+  id: string;
+  rule_id: string;
+  reported_by: string | null;
+  suspect_id: string | null;
+  culprit_id: string | null;
+  note: string | null;
+  fine_cents: number;
+  status: "open" | "fined" | "disputed" | "dropped";
+  source: "app" | "whatsapp";
+  objection: string | null;
+  created_at: string;
+  fined_at: string | null;
+  decided_by: string | null;
+};

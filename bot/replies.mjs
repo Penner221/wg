@@ -1,7 +1,7 @@
 // Answers group members who reply to the bot or mention it.
 // Claude gets a plain-text summary of the plan, so questions like "who has the bathroom?" get true answers.
-import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { violationReportText } from "./jobs.mjs";
 import { moods, recordChatMood } from "./mood.mjs";
 import { replyLine } from "./voice.mjs";
 
@@ -14,7 +14,7 @@ const PER_PERSON_GAP = 10 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
-  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt|aufgabe|regel|geschirr|wegräum|wegraeum|aufräum|aufraeum|sauber|dreck|einkauf|kaufen|fehlt|alle\b|leer\b|liste/i;
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt|aufgabe|regel|geschirr|wegräum|wegraeum|aufräum|aufraeum|sauber|dreck|einkauf|kaufen|fehlt|alle\b|leer\b|liste|meld|verstoß|verstoss|krümel|kruemel|oberfläche|oberflaeche|schweinerei|sauerei/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -31,15 +31,7 @@ const dayLabel = (d) =>
   new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" }).format(d);
 const digits = (s) => (s ?? "").replace(/\D/g, "");
 
-// Free-text house rules the admin writes (what exactly belongs to each duty etc.); read fresh so edits apply without a restart.
-const RULES_FILE = new URL("./wg-regeln.md", import.meta.url);
-function wgRules() {
-  try {
-    return fs.readFileSync(RULES_FILE, "utf8").trim();
-  } catch {
-    return "";
-  }
-}
+const euro = (cents) => `${(cents / 100).toFixed(2).replace(".", ",")} €`;
 
 /** Milliseconds until this sender may get the next reply (0 = now), or null when the daily budget is used up. */
 export function replyDelay(senderKey, now = Date.now()) {
@@ -83,12 +75,14 @@ async function planFacts(now = new Date()) {
   );
 
   // Who holds which duty: actual tasks of the period if they exist (they include absences), else the base rotation.
+  const holderIds = new Map();
   const holders = duties.map((duty) => {
     const task = (tasks ?? []).find(
       (t) => t.created_by === null && t.period_index === shownPeriod && tpl.get(t.template_key)?.duty_key === duty.key,
     );
     const n = members.length;
     const base = members[(((duty.sort_order - shownPeriod) % n) + n) % n];
+    holderIds.set(duty.key, task ? task.assignee_id : base?.id);
     return `${duty.name}: ${task ? name.get(task.assignee_id) : (base?.name ?? "niemand")}`;
   });
   lines.push(`Dienste ${p < 0 ? "in der ersten Periode" : "diese Periode"}: ${holders.join("; ")}.`);
@@ -112,8 +106,19 @@ async function planFacts(now = new Date()) {
       ". Abhaken als gekauft geht in der App.",
   );
 
-  const rules = wgRules();
-  if (rules) lines.push(`WG-Regeln und Details zu den Diensten:\n${rules}`);
+  // House rules with fixed fines, maintained by the admin in the app. Numbered so a report can name one.
+  const { data: rules } = await db.from("house_rules").select("*").eq("active", true).order("sort_order").order("created_at");
+  if (rules?.length) {
+    lines.push(
+      "WG-Regeln (Verstoß = feste Strafe; wird gemeldet, die WG klärt in der Gruppe wer es war, dann gibt die meldende Person die Strafe in der App frei):",
+    );
+    rules.forEach((r, i) =>
+      lines.push(
+        `Regel ${i + 1}: ${r.title} (${euro(r.fine_cents)}; melden darf ${r.reporters === "kueche" ? "nur der Küchendienst" : "jeder"})` +
+          (r.description ? ` – ${r.description}` : ""),
+      ),
+    );
+  }
 
   const open = (tasks ?? []).filter((t) => p >= 0 && (t.period_index <= p || t.created_by !== null));
   if (open.length === 0) lines.push("Offene Aufgaben: keine.");
@@ -130,7 +135,7 @@ async function planFacts(now = new Date()) {
     `Anmelden geht nur über einen persönlichen Link, den jede Person privat vom Admin (${admins.join(", ") || "Admin"}) bekommt. ` +
       "Der Bot verschickt keine Links und postet sie nie in die Gruppe, sonst könnte sich jeder als jemand anderes anmelden.",
   );
-  return { text: lines.join("\n"), members };
+  return { text: lines.join("\n"), members, rules: rules ?? [], kitchenId: holderIds.get("kueche") };
 }
 
 /** Builds the bot's answer to one incoming group message. */
@@ -146,7 +151,46 @@ function recall(key, now = Date.now()) {
 }
 
 // Markers Claude puts at the start of a reply: forward to the boss, and how the message treated the bot
-const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT|EINKAUF:[^\]]*)\]\s*)+)/;
+const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT|EINKAUF:[^\]]*|MELDUNG:[^\]]*)\]\s*)+)/;
+
+/**
+ * Turns a [MELDUNG: <rule number> | <name or ?>] tag into a reported violation, like the app's "Verstoß melden".
+ * Returns the fixed group text to append to the reply, or a short reason why it couldn't be reported.
+ */
+async function reportFromChat(tags, { member, members, rules, kitchenId, text, line }) {
+  const m = tags.match(/\[MELDUNG:\s*(\d+)\s*(?:\|\s*([^\]]*))?\]/);
+  if (!m) return null;
+  const rule = rules[Number(m[1]) - 1];
+  if (!rule) return null;
+  if (!member) return { text: null, extra: "(Melden geht nur, wenn deine Nummer in der App eingetragen ist.)" };
+  if (rule.reporters === "kueche" && !member.is_admin && member.id !== kitchenId) {
+    return { text: null, extra: "(Diese Regel darf nur der Küchendienst melden.)" };
+  }
+  const who = (m[2] ?? "").trim().toLowerCase();
+  const suspect =
+    who && who !== "?"
+      ? members.find((x) => x.id !== member.id && x.name.toLowerCase().split(/[\s(]+/)[0] === who.split(/\s+/)[0])
+      : undefined;
+  const note = (text ?? "").replace(/@\S+/g, "").trim().slice(0, 200) || null;
+  const { error } = await db.from("violations").insert({
+    rule_id: rule.id,
+    reported_by: member.id,
+    suspect_id: suspect?.id ?? null,
+    note,
+    fine_cents: rule.fine_cents,
+    source: "whatsapp",
+  });
+  if (error) {
+    console.error("Violation insert failed:", error.message);
+    return null;
+  }
+  console.log(`Violation reported by ${member.name}: ${rule.title}`);
+  const full = await violationReportText(
+    { from: member.name, rule: rule.title, fine: euro(rule.fine_cents), suspect: suspect?.name ?? null, note: null },
+    line,
+  );
+  return { text: full, extra: null };
+}
 
 /** Puts things from an [EINKAUF: a; b] tag on the shopping list, skipping what is already there. */
 async function addToShoppingList(tags, memberId) {
@@ -171,7 +215,7 @@ async function addToShoppingList(tags, memberId) {
  * otherwise { reply, forward }: forward lists admin numbers (digits) that should get the message as a suggestion.
  */
 export async function answer({ senderKey, senderNumber, pushName, text, quoted, image = null, privateChat = false }) {
-  const { text: facts, members } = await planFacts();
+  const { text: facts, members, rules, kitchenId } = await planFacts();
   const num = digits(senderNumber);
   const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
   if (privateChat && !member) return null; // only flatmates may chat with the bot privately
@@ -183,6 +227,9 @@ export async function answer({ senderKey, senderNumber, pushName, text, quoted, 
   reply = reply.replace(TAGS, "").trim();
   const wantsForward = tags.includes("WEITERLEITEN");
   await addToShoppingList(tags, member?.id);
+  const report = await reportFromChat(tags, { member, members, rules, kitchenId, text, line: reply });
+  if (report?.text) reply = report.text;
+  else if (report?.extra) reply = `${reply}\n${report.extra}`;
   // Insults and friendliness change the bot's mood towards this person (once per day each)
   if (member && tags.includes("BELEIDIGT")) await recordChatMood(member.id, "insult");
   else if (member && tags.includes("NETT")) await recordChatMood(member.id, "nice");

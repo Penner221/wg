@@ -1,0 +1,23 @@
+import type { State } from "./data";
+import type { HouseRule, Member, Violation } from "./db";
+
+/** How long the fined person may object after a fine is released. */
+export const OBJECTION_HOURS = 48;
+
+/** Rules that are "kueche only" may be reported by the kitchen person and the admin; all others by everyone. */
+export function canReport(s: State, rule: HouseRule, me: Member): boolean {
+  if (!rule.active) return false;
+  if (rule.reporters === "all" || me.is_admin) return true;
+  return s.dutyHolder("kueche", s.period)?.id === me.id;
+}
+
+/** The reporter or the admin settles an open report: release the fine or drop it. */
+export function canSettle(v: Violation, me: Member): boolean {
+  return v.status === "open" && (me.is_admin || v.reported_by === me.id);
+}
+
+export function canObject(s: State, v: Violation, me: Member): boolean {
+  // One objection per fine: once the admin kept it, it stays
+  if (v.status !== "fined" || v.culprit_id !== me.id || !v.fined_at || v.objection) return false;
+  return s.now.getTime() - new Date(v.fined_at).getTime() < OBJECTION_HOURS * 3600 * 1000;
+}

@@ -4,11 +4,13 @@ import {
   db,
   type Absence,
   type Duty,
+  type HouseRule,
   type Member,
   type Payment,
   type Settings,
   type Task,
   type Template,
+  type Violation,
 } from "./db";
 import {
   absentInPeriod,
@@ -79,7 +81,7 @@ export async function loadState() {
   const planner = makePlanner(settings, members, duties, absences);
   await ensureScheduledTasks(settings, templates, realPeriod, planner.templateAssignee);
 
-  const [tasksRes, paymentsRes, broadcastsRes, moodRes] = await Promise.all([
+  const [tasksRes, paymentsRes, broadcastsRes, moodRes, rulesRes, violationsRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
     client.from("payments").select("*").order("created_at", { ascending: false }),
     client
@@ -89,7 +91,12 @@ export async function loadState() {
       .order("created_at", { ascending: false })
       .limit(3),
     client.from("mood_events").select("member_id, kind, created_at"),
+    client.from("house_rules").select("*").order("sort_order").order("created_at"),
+    client.from("violations").select("*").order("created_at", { ascending: false }),
   ]);
+  const rules = (rulesRes.data ?? []) as HouseRule[];
+  const violations = (violationsRes.data ?? []) as Violation[];
+  const ruleById = new Map(rules.map((r) => [r.id, r]));
   const tasks = preview
     ? plannedTasks(settings, templates, 0, planner.templateAssignee)
     : ((tasksRes.data ?? []) as Task[]);
@@ -123,19 +130,20 @@ export async function loadState() {
   // The bot's mood towards each member (preview tasks don't count)
   const moodEvents = (moodRes.data ?? []) as MoodEvent[];
   const moods = new Map<string, Mood>(
-    members.map((m) => [m.id, computeMood(m, preview ? [] : tasks, moodEvents, (t) => !!blockedBy(t), now)]),
+    members.map((m) => [m.id, computeMood(m, preview ? [] : tasks, moodEvents, violations, (t) => !!blockedBy(t), now)]),
   );
   const mood = (memberId: string) => moods.get(memberId)!;
 
-  // Penalty account per member: all fines minus all payments
+  // Penalty account per member: task fines plus released rule fines, minus all payments
   const accounts = members.map((m) => {
     const fined = tasks
       .filter((t) => t.assignee_id === m.id)
       .map((t) => ({ task: t, cents: fine(t) }))
       .filter((x) => x.cents > 0);
-    const finesTotal = fined.reduce((s, x) => s + x.cents, 0);
+    const ruleFines = violations.filter((v) => v.status === "fined" && v.culprit_id === m.id && v.fine_cents > 0);
+    const finesTotal = fined.reduce((s, x) => s + x.cents, 0) + ruleFines.reduce((s, v) => s + v.fine_cents, 0);
     const paid = payments.filter((p) => p.member_id === m.id).reduce((s, p) => s + p.amount_cents, 0);
-    return { member: m, fined, finesTotal, paid, balance: finesTotal - paid };
+    return { member: m, fined, ruleFines, finesTotal, paid, balance: finesTotal - paid };
   });
 
   return {
@@ -159,6 +167,9 @@ export async function loadState() {
     fine,
     accounts,
     mood,
+    rules,
+    ruleById,
+    violations,
   };
 }
 

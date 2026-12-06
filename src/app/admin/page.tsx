@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { updateMembers, updateStartDate } from "../actions";
+import { addRule, updateRule } from "../rule-actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 import { TONE_LABEL } from "@/lib/mood";
@@ -69,6 +70,47 @@ export default async function Admin() {
           ))}
           <Button>Speichern</Button>
         </form>
+      </Card>
+
+      <Card title="Regeln">
+        <p className="mb-3 text-sm text-stone-500">
+          Jede Regel hat eine feste Strafe. Verstöße melden alle (oder nur der Küchendienst) unter „Regeln“; der Bot kennt die
+          Regeln und beantwortet Fragen dazu.
+        </p>
+        <div className="space-y-3">
+          {s.rules.map((r) => (
+            <form key={r.id} action={updateRule} className={`space-y-2 rounded-md border p-3 ${r.active ? "border-stone-200" : "border-stone-200 opacity-60"}`}>
+              <input type="hidden" name="ruleId" value={r.id} />
+              <input name="title" required defaultValue={r.title} className="w-full rounded-md border border-stone-300 p-2 text-sm font-medium" />
+              <textarea name="description" rows={2} defaultValue={r.description ?? ""} placeholder="Genauer erklärt (für alle und den Bot)" className="w-full rounded-md border border-stone-300 p-2 text-sm" />
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <input name="fine" inputMode="decimal" defaultValue={(r.fine_cents / 100).toFixed(2).replace(".", ",")} className="w-20 rounded-md border border-stone-300 p-2" />
+                <span className="text-stone-500">€</span>
+                <select name="reporters" defaultValue={r.reporters} className="rounded-md border border-stone-300 p-2">
+                  <option value="all">Melden: alle</option>
+                  <option value="kueche">Melden: nur Küchendienst</option>
+                </select>
+                <label className="flex items-center gap-1.5 text-stone-600">
+                  <input type="checkbox" name="active" defaultChecked={r.active} /> aktiv
+                </label>
+                <Button variant="secondary">Speichern</Button>
+              </div>
+            </form>
+          ))}
+          <form action={addRule} className="space-y-2 rounded-md border border-dashed border-stone-300 p-3">
+            <input name="title" required placeholder="Neue Regel, z. B. Geschirr über Nacht stehen lassen" className="w-full rounded-md border border-stone-300 p-2 text-sm" />
+            <textarea name="description" rows={2} placeholder="Genauer erklärt (optional)" className="w-full rounded-md border border-stone-300 p-2 text-sm" />
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <input name="fine" inputMode="decimal" placeholder="Strafe" className="w-20 rounded-md border border-stone-300 p-2" />
+              <span className="text-stone-500">€</span>
+              <select name="reporters" defaultValue="all" className="rounded-md border border-stone-300 p-2">
+                <option value="all">Melden: alle</option>
+                <option value="kueche">Melden: nur Küchendienst</option>
+              </select>
+              <Button>Regel hinzufügen</Button>
+            </div>
+          </form>
+        </div>
       </Card>
 
       <Card title="WhatsApp-Bot">

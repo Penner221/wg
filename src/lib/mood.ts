@@ -1,6 +1,6 @@
 // The bot's mood towards each person: starts friendly, gets worse with missed deadlines and insults,
 // recovers with on-time work, friendliness and time. Two separate counters so the bot knows why it is annoyed.
-import type { Member, Task } from "./db";
+import type { Member, Task, Violation } from "./db";
 
 export type MoodEvent = { member_id: string; kind: "insult" | "nice"; created_at: string };
 
@@ -68,6 +68,7 @@ export function computeMood(
   member: Member & { tone_auto?: boolean },
   tasks: Task[],
   events: MoodEvent[],
+  violations: Violation[],
   isBlocked: (t: Task) => boolean,
   now: Date,
 ): Mood {
@@ -86,6 +87,11 @@ export function computeMood(
       if (t - due < 30 * DAY) missedRecently++;
     }
   }
+  // A released rule fine counts like a missed deadline
+  const myFines = violations.filter((v) => v.status === "fined" && v.culprit_id === member.id && v.fined_at);
+  for (const v of myFines) taskPoints.push({ at: new Date(v.fined_at!).getTime(), points: POINTS.missed });
+  const finesRecently = myFines.filter((v) => t - new Date(v.fined_at!).getTime() < 30 * DAY).length;
+
   const myEvents = events.filter((e) => e.member_id === member.id);
   const chatPoints: Point[] = myEvents.map((e) => ({
     at: new Date(e.created_at).getTime(),
@@ -104,6 +110,9 @@ export function computeMood(
   // Only reasons that still count: points already worked off don't need explaining
   if (slack > 0 && missedRecently > 0) {
     reasons.push(missedRecently === 1 ? "einer verpassten Frist" : `${missedRecently} verpasster Fristen`);
+  }
+  if (slack > 0 && finesRecently > 0) {
+    reasons.push(finesRecently === 1 ? "eines Regelverstoßes" : `${finesRecently} Regelverstößen`);
   }
   if (insult > 0 && insultedRecently) reasons.push("Beleidigungen im Chat");
 

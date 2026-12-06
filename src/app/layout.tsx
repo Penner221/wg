@@ -22,6 +22,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {me && (
               <>
                 <NavLink href="/">Übersicht</NavLink>
+                <NavLink href="/regeln">Regeln</NavLink>
                 <NavLink href="/konto">Strafkonto</NavLink>
                 {me.is_admin && <NavLink href="/admin">Verwaltung</NavLink>}
               </>

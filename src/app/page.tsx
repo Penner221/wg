@@ -104,6 +104,18 @@ export default async function Home() {
         </Link>
       </section>
 
+      {(() => {
+        const pending = s.violations.filter((v) => v.status === "open" || v.status === "disputed").length;
+        return pending > 0 ? (
+          <Link
+            href="/regeln"
+            className="block rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-stone-800 hover:bg-amber-100"
+          >
+            🚨 {pending === 1 ? "Eine offene Meldung" : `${pending} offene Meldungen`} zu Regelverstößen · klären ›
+          </Link>
+        ) : null;
+      })()}
+
       <Card title="Deine Aufgaben" aside={myDuty ? `Dienst: ${myDuty.name}` : iAmAway ? "Abwesend" : undefined}>
         {myOpen.length === 0 ? (
           <p className="py-1 text-sm text-stone-500">

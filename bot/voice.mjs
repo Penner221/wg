@@ -40,6 +40,10 @@ const TAGS = `Markierungen am Anfang deiner Antwort (werden entfernt, niemand si
 - [EINKAUF: Salz; Klopapier], wenn jemand sagt, dass in der WG etwas fehlt, leer ist oder gekauft werden muss
   (Lebensmittel, Putzmittel, Haushaltskram). Nur die Dinge, kurz und ohne Mengenfloskeln, getrennt mit Semikolon.
   Sag dann kurz, dass es auf der Einkaufsliste steht. Nicht bei Fragen nach der Liste und nicht bei Witzen.
+- [MELDUNG: <Nummer der Regel> | <Vorname oder ?>], wenn jemand ernsthaft einen Verstoß gegen eine der WG-Regeln meldet
+  (z. B. "schon wieder Krümel überall", "Herd nicht sauber gemacht"). Nummer aus der Regelliste in den Fakten;
+  Vorname nur, wenn die Person ausdrücklich jemanden beschuldigt, sonst ?. Nur bei echten Meldungen, nicht bei Fragen zu Regeln.
+  Fordere dann kurz auf zu klären, wer es war, beschuldige niemanden selbst und nenne keine Beträge (die werden angehängt).
 Mehrere sind möglich, z. B. [WEITERLEITEN][BELEIDIGT]. Passt keine, schreib keine.`;
 
 const REPLY_SYSTEM = `Du bist der Putzplan-Bot einer 5er-WG in deren WhatsApp-Gruppe. Jemand hat dir geantwortet oder dich erwähnt.
