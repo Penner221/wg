@@ -101,7 +101,7 @@ async function planFacts(now = new Date()) {
   const pfand = duties.find((x) => x.key === "pfand");
   const buyer = pfand ? holders[duties.indexOf(pfand)].split(": ")[1] : null;
   lines.push(
-    `Einkaufsliste (einkaufen muss ${buyer ?? "die Pfand-Person"}, wer Pfand/Altglas hat, macht auch den WG-Einkauf): ` +
+    `Einkaufsliste (einkaufen muss ${buyer ?? "wer den Dienst Pfand & Einkauf hat"}, das gehört zum Dienst Pfand & Einkauf): ` +
       (shopping?.length ? shopping.map((x) => x.text).join(", ") : "leer") +
       ". Abhaken als gekauft geht in der App.",
   );
