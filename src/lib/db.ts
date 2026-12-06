@@ -17,6 +17,7 @@ export type Member = {
   sort_order: number;
   is_admin: boolean;
   roast_level: number;
+  tone_auto: boolean;
   phone: string | null;
   login_token: string;
 };

@@ -6,6 +6,7 @@ import { currentMember, hintLockReason, loadState } from "@/lib/data";
 import type { Task } from "@/lib/db";
 import { euro, formatDate, periodStart } from "@/lib/rules";
 import { dutyStatus, TONE_DOT, TONE_TEXT } from "@/lib/status";
+import { TONE_LABEL } from "@/lib/mood";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -74,6 +75,7 @@ export default async function Home() {
   const assignment = s.assignment(s.period);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(s.now);
   const upcomingAbsences = s.absences.filter((a) => a.end_date >= today);
+  const myMood = s.mood(me.id);
   const shortDate = (iso: string) => iso.split("-").reverse().slice(0, 2).join(".") + ".";
 
   return (
@@ -228,6 +230,11 @@ export default async function Home() {
       </Card>
 
       <Card title="Profil">
+        <p className="mb-3 text-sm">
+          Bot-Laune dir gegenüber: <span className="font-medium">{TONE_LABEL[myMood.reminderTone]}</span>
+          {myMood.reason && <span className="text-stone-500"> {myMood.reason}</span>}
+          {myMood.pillory && <span className="text-red-700"> · du stehst auf der Schandliste</span>}
+        </p>
         <details>
           <summary className="cursor-pointer text-sm text-stone-700">Name und Nummer ändern</summary>
           <div className="mt-3">{profileForm}</div>

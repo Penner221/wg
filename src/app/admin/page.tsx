@@ -3,9 +3,11 @@ import { headers } from "next/headers";
 import { updateMembers, updateStartDate } from "../actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
+import { TONE_LABEL } from "@/lib/mood";
 
 // Stored values: 0 sachlich, 1 frech, 2 derb, 3 freundlich (added later, hence the odd number)
-const ROAST_LEVELS: [number, string][] = [
+const ROAST_LEVELS: [number | "auto", string][] = [
+  ["auto", "Bot: automatisch"],
   [3, "Bot: freundlich"],
   [0, "Bot: sachlich"],
   [1, "Bot: frech"],
@@ -39,14 +41,20 @@ export default async function Admin() {
                 />
                 <select
                   name={`roast_${m.id}`}
-                  defaultValue={m.roast_level}
-                  className="w-28 shrink-0 rounded-md border border-stone-300 p-2 text-sm"
+                  defaultValue={m.tone_auto ? "auto" : m.roast_level}
+                  className="w-36 shrink-0 rounded-md border border-stone-300 p-2 text-sm"
                 >
                   {ROAST_LEVELS.map(([level, label]) => (
                     <option key={level} value={level}>{label}</option>
                   ))}
                 </select>
               </div>
+              <p className="mt-1.5 text-xs text-stone-500">
+                Bot-Laune gerade: {TONE_LABEL[s.mood(m.id).reminderTone]}
+                {s.mood(m.id).reason && ` (${s.mood(m.id).reason})`}
+                {s.mood(m.id).pillory && " · auf der Schandliste"}
+                {" "}· Schlampen {s.mood(m.id).slack} · Pöbeln {s.mood(m.id).insult}
+              </p>
               <input
                 name={`phone_${m.id}`}
                 type="tel"

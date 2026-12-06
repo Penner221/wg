@@ -1,6 +1,7 @@
 // Decides what the bot should post: queued app events (outbox) and deadline reminders.
 import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { moods } from "./mood.mjs";
 import { rudeLine } from "./voice.mjs";
 
 const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
@@ -113,6 +114,51 @@ export async function periodAnnouncement(tick) {
   return `${line}\n\n📋 Periode ${tick.period + 1} (${day(tick.start)} – ${deadline(tick.end)})\n${lines.join("\n")}\n\n${APP_URL}`;
 }
 
+/** The weekly public list of people the bot is fed up with; null when it isn't time or nobody is on it. */
+export async function pilloryMessage(mood, state, now = Date.now(), force = false) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Berlin",
+      weekday: "short",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(now))
+      .map((p) => [p.type, p.value]),
+  );
+  const key = `pillory:${parts.year}-${parts.month}-${parts.day}`;
+  if (!force && (parts.weekday !== "Sun" || Number(parts.hour) < 18 || state.sent[key])) return null;
+  const names = [...mood.values()].filter((m) => m.pillory);
+  if (names.length === 0) {
+    if (!force) { state.sent[key] = now; saveState(state); }
+    return null;
+  }
+  const line = await rudeLine(
+    `Es ist Sonntag, Zeit für die wöchentliche Schandliste der WG. Darauf stehen: ${names.map((m) => m.name).join(", ")}. ` +
+      "Kündige die Liste an und mach klar, dass du von diesen Leuten richtig genervt bist.",
+    2,
+    "Sonntag, Zeit für die Schandliste. Ihr wisst, was ihr getan habt.",
+  );
+  const rows = names.map((m) => {
+    const facts = [
+      m.overdue.length ? `offen: ${m.overdue.join(", ")}` : null,
+      m.balance ? `Strafkonto ${m.balance}` : null,
+      m.insultedRecently ? "pöbelt im Chat" : null,
+    ].filter(Boolean);
+    return `• ${m.name}${facts.length ? ` – ${facts.join(" · ")}` : ""}`;
+  });
+  return {
+    text: `🏴 Schandliste der Woche\n${line}\n\n${rows.join("\n")}`,
+    done: async () => {
+      state.sent[key] = now;
+      saveState(state);
+    },
+  };
+}
+
 /** Reminders 24 h before a scheduled deadline and one notice when it is missed. */
 export async function reminderMessages() {
   // Opening the app's tick endpoint makes sure the tasks of a new period exist.
@@ -130,12 +176,20 @@ export async function reminderMessages() {
   const state = loadState();
   const now = Date.now();
   const out = [];
+  // The bot's current mood towards each person (falls back to the stored tone if the app is unreachable)
+  const mood = await moods({ fresh: true });
+  const toneFor = (m) => mood.get(m.id)?.reminderTone ?? m.roast_level;
+  const whyFor = (m) => mood.get(m.id)?.reason ?? "";
 
   // Once per period: who has which duty now, with deadlines. Runs on the first job after 8:00 on the start day.
   if (tick && !tick.preview && tick.duties && !state.sent[`period:${tick.period}`]) {
     const key = `period:${tick.period}`;
     out.push({ text: await periodAnnouncement(tick), done: async () => { state.sent[key] = now; saveState(state); } });
   }
+
+  // Weekly "Schandliste": Sundays from 18:00, once per week, everyone whose mood score is at the top.
+  const pillory = await pilloryMessage(mood, state, now);
+  if (pillory) out.push(pillory);
 
   for (const t of tasks ?? []) {
     const due = new Date(t.due_at).getTime();
@@ -161,8 +215,9 @@ export async function reminderMessages() {
       if (state.sent[key]) continue;
       const line = await rudeLine(
         `${who.name} muss "${tpl.name}" noch erledigen, die Frist läuft in weniger als 24 Stunden ab. Erinnere ${who.name}.`,
-        who.roast_level,
+        toneFor(who),
         `${who.name}, ${tpl.name} ist noch offen.`,
+        whyFor(who),
       );
       text = `${line}\n⏰ ${tpl.name} · bis ${when(t.due_at)} · sonst ${euro(tpl.base_fine_cents)}`;
     } else if (due <= now && now - due < 7 * 24 * HOUR) {
@@ -170,8 +225,9 @@ export async function reminderMessages() {
       if (state.sent[key]) continue;
       const line = await rudeLine(
         `${who.name} hat die Frist für "${tpl.name}" verpasst. Jetzt kostet es Strafe und muss trotzdem gemacht werden.`,
-        who.roast_level,
+        toneFor(who),
         `${who.name} hat ${tpl.name} verpennt.`,
+        whyFor(who),
       );
       text = `${line}\n💸 ${tpl.name} überfällig · ${euro(tpl.base_fine_cents)}, jeden weiteren Tag +${euro(tpl.daily_fine_cents)} (max. ${euro(tpl.max_fine_cents)})`;
     }

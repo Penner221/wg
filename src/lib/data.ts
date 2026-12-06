@@ -18,6 +18,7 @@ import {
   periodIndexAt,
   scheduledSlots,
 } from "./rules";
+import { computeMood, type Mood, type MoodEvent } from "./mood";
 
 export const COOKIE = "wg_token";
 
@@ -78,7 +79,7 @@ export async function loadState() {
   const planner = makePlanner(settings, members, duties, absences);
   await ensureScheduledTasks(settings, templates, realPeriod, planner.templateAssignee);
 
-  const [tasksRes, paymentsRes, broadcastsRes] = await Promise.all([
+  const [tasksRes, paymentsRes, broadcastsRes, moodRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
     client.from("payments").select("*").order("created_at", { ascending: false }),
     client
@@ -87,6 +88,7 @@ export async function loadState() {
       .eq("kind", "kitchen_broadcast")
       .order("created_at", { ascending: false })
       .limit(3),
+    client.from("mood_events").select("member_id, kind, created_at"),
   ]);
   const tasks = preview
     ? plannedTasks(settings, templates, 0, planner.templateAssignee)
@@ -117,6 +119,13 @@ export async function loadState() {
     if (blockedBy(task)) return 0;
     return fineCents(task, templateByKey.get(task.template_key)!, now);
   }
+
+  // The bot's mood towards each member (preview tasks don't count)
+  const moodEvents = (moodRes.data ?? []) as MoodEvent[];
+  const moods = new Map<string, Mood>(
+    members.map((m) => [m.id, computeMood(m, preview ? [] : tasks, moodEvents, (t) => !!blockedBy(t), now)]),
+  );
+  const mood = (memberId: string) => moods.get(memberId)!;
 
   // Penalty account per member: all fines minus all payments
   const accounts = members.map((m) => {
@@ -149,6 +158,7 @@ export async function loadState() {
     blockedBy,
     fine,
     accounts,
+    mood,
   };
 }
 

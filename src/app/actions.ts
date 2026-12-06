@@ -47,7 +47,7 @@ export async function completeTask(formData: FormData) {
     task: template.name,
     fine: state.fine(done) > 0 ? euro(state.fine(done)) : null,
     scheduled: done.created_by === null,
-    roast_level: assignee?.roast_level,
+    roast_level: assignee ? state.mood(assignee.id).reminderTone : undefined,
   });
   refreshAll();
 }
@@ -82,7 +82,7 @@ export async function sendDutyHint(formData: FormData) {
     from: me.name,
     task: template.name,
     due: due.toISOString(),
-    roast_level: holder.roast_level,
+    roast_level: state.mood(holder.id).reminderTone,
   });
   refreshAll();
 }
@@ -118,7 +118,7 @@ export async function sendKitchenHint(formData: FormData) {
       task: template.name,
       note,
       due: due.toISOString(),
-      roast_level: member.roast_level,
+      roast_level: state.mood(member.id).reminderTone,
     });
   }
   refreshAll();
@@ -162,10 +162,16 @@ export async function updateMembers(formData: FormData) {
   const { data } = await client.from("members").select("id");
   for (const { id } of data ?? []) {
     const name = String(formData.get(`name_${id}`) ?? "").trim();
-    const roast = Number(formData.get(`roast_${id}`));
+    // "auto" lets the mood decide; a number pins a fixed tone
+    const roastRaw = String(formData.get(`roast_${id}`) ?? "");
+    const roast = Number(roastRaw);
     const update: Record<string, unknown> = {};
     if (name) update.name = name;
-    if ([0, 1, 2, 3].includes(roast)) update.roast_level = roast;
+    if (roastRaw === "auto") update.tone_auto = true;
+    else if (roastRaw !== "" && [0, 1, 2, 3].includes(roast)) {
+      update.tone_auto = false;
+      update.roast_level = roast;
+    }
     if (formData.has(`phone_${id}`)) update.phone = normalizePhone(formData.get(`phone_${id}`));
     if (Object.keys(update).length) await client.from("members").update(update).eq("id", id);
   }

@@ -1,6 +1,7 @@
 // Answers group members who reply to the bot or mention it.
 // Claude gets a plain-text summary of the plan, so questions like "who has the bathroom?" get true answers.
 import { createClient } from "@supabase/supabase-js";
+import { moods, recordChatMood } from "./mood.mjs";
 import { replyLine } from "./voice.mjs";
 
 const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
@@ -111,7 +112,8 @@ function recall(key, now = Date.now()) {
   return h;
 }
 
-const FORWARD = /^\s*\[WEITERLEITEN\]\s*/;
+// Markers Claude puts at the start of a reply: forward to the boss, and how the message treated the bot
+const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT)\]\s*)+)/;
 
 /**
  * Answers one message. Returns null when nobody should be answered (private chat from a non-member),
@@ -124,9 +126,14 @@ export async function answer({ senderKey, senderNumber, pushName, text, quoted, 
   if (privateChat && !member) return null; // only flatmates may chat with the bot privately
   const sender = member?.name ?? pushName ?? "Jemand";
 
-  let reply = await compose({ senderKey, sender, member, facts, text, quoted, image });
-  const wantsForward = FORWARD.test(reply);
-  reply = reply.replace(FORWARD, "").trim();
+  const mood = member ? (await moods()).get(member.id) : undefined;
+  let reply = await compose({ senderKey, sender, member, mood, facts, text, quoted, image });
+  const tags = reply.match(TAGS)?.[1] ?? "";
+  reply = reply.replace(TAGS, "").trim();
+  const wantsForward = tags.includes("WEITERLEITEN");
+  // Insults and friendliness change the bot's mood towards this person (once per day each)
+  if (member && tags.includes("BELEIDIGT")) await recordChatMood(member.id, "insult");
+  else if (member && tags.includes("NETT")) await recordChatMood(member.id, "nice");
   const h = recall(senderKey);
   h.push({ from: "them", text: text || "(Bild)", at: Date.now() }, { from: "bot", text: reply, at: Date.now() });
   histories.set(senderKey, h.slice(-HISTORY_TURNS));
@@ -138,7 +145,7 @@ export async function answer({ senderKey, senderNumber, pushName, text, quoted, 
   return { reply, forward, sender };
 }
 
-async function compose({ senderKey, sender, member, facts, text, quoted, image }) {
+async function compose({ senderKey, sender, member, mood, facts, text, quoted, image }) {
   // Plan facts only for plan questions; otherwise the model drags every chat back to cleaning.
   const aboutPlan = PLAN_WORDS.test(text);
   return replyLine(
@@ -147,7 +154,9 @@ async function compose({ senderKey, sender, member, facts, text, quoted, image }
       text,
       quoted: aboutPlan ? quoted : null,
       facts: aboutPlan ? facts : null,
-      roastLevel: member?.roast_level ?? 1,
+      // Unknown senders (no number in the app) get a neutral tone
+      roastLevel: mood?.chatTone ?? member?.roast_level ?? 0,
+      moodReason: mood?.reason ?? "",
       image,
       history: recall(senderKey),
     },
