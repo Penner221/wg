@@ -41,6 +41,13 @@ export default async function Admin() {
                   ))}
                 </select>
               </div>
+              <input
+                name={`phone_${m.id}`}
+                type="tel"
+                defaultValue={m.phone ? `+${m.phone}` : ""}
+                placeholder="WhatsApp-Nummer, z. B. 0151 …"
+                className="mt-2 w-full rounded-md border border-stone-300 p-2 text-sm"
+              />
               <div className="mt-2 break-all text-xs text-stone-500">
                 Login-Link: <code>{origin}/login/{m.login_token}</code>
               </div>

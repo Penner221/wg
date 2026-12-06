@@ -130,6 +130,14 @@ export async function recordPayment(formData: FormData) {
   refreshAll();
 }
 
+/** Stores numbers as international digits: 0151..., +49 151... and 0049151... all become 49151...; empty = none. */
+function normalizePhone(value: FormDataEntryValue | null): string | null {
+  let phone = String(value ?? "").replace(/\D/g, "");
+  if (phone.startsWith("00")) phone = phone.slice(2);
+  else if (phone.startsWith("0")) phone = "49" + phone.slice(1);
+  return phone.length >= 8 ? phone : null;
+}
+
 /** Everyone sets their own name and (optional) WhatsApp number, so the bot knows who is writing. */
 export async function updateProfile(formData: FormData) {
   const me = await requireMember();
@@ -140,11 +148,7 @@ export async function updateProfile(formData: FormData) {
   if ((others ?? []).some((o) => o.name.toLowerCase() === name.toLowerCase())) {
     throw new Error("Den Namen hat schon jemand");
   }
-  // Store numbers as international digits: 0151... and +49151... both become 49151...
-  let phone: string | null = String(formData.get("phone") ?? "").replace(/\D/g, "");
-  if (phone.startsWith("00")) phone = phone.slice(2);
-  else if (phone.startsWith("0")) phone = "49" + phone.slice(1);
-  if (phone.length < 8) phone = null;
+  const phone = normalizePhone(formData.get("phone"));
   await client.from("members").update({ name, phone }).eq("id", me.id);
   refreshAll();
 }
@@ -159,6 +163,7 @@ export async function updateMembers(formData: FormData) {
     const update: Record<string, unknown> = {};
     if (name) update.name = name;
     if ([0, 1, 2].includes(roast)) update.roast_level = roast;
+    if (formData.has(`phone_${id}`)) update.phone = normalizePhone(formData.get(`phone_${id}`));
     if (Object.keys(update).length) await client.from("members").update(update).eq("id", id);
   }
   refreshAll();
