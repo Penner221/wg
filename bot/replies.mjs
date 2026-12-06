@@ -111,19 +111,34 @@ function recall(key, now = Date.now()) {
   return h;
 }
 
-export async function answer({ senderKey, senderNumber, pushName, text, quoted, image = null }) {
-  const reply = await compose({ senderKey, senderNumber, pushName, text, quoted, image });
-  const h = recall(senderKey);
-  h.push({ from: "them", text: text || "(Bild)", at: Date.now() }, { from: "bot", text: reply, at: Date.now() });
-  histories.set(senderKey, h.slice(-HISTORY_TURNS));
-  return reply;
-}
+const FORWARD = /^\s*\[WEITERLEITEN\]\s*/;
 
-async function compose({ senderKey, senderNumber, pushName, text, quoted, image }) {
+/**
+ * Answers one message. Returns null when nobody should be answered (private chat from a non-member),
+ * otherwise { reply, forward }: forward lists admin numbers (digits) that should get the message as a suggestion.
+ */
+export async function answer({ senderKey, senderNumber, pushName, text, quoted, image = null, privateChat = false }) {
   const { text: facts, members } = await planFacts();
   const num = digits(senderNumber);
   const member = num ? members.find((x) => x.phone && digits(x.phone).endsWith(num.slice(-10))) : undefined;
+  if (privateChat && !member) return null; // only flatmates may chat with the bot privately
   const sender = member?.name ?? pushName ?? "Jemand";
+
+  let reply = await compose({ senderKey, sender, member, facts, text, quoted, image });
+  const wantsForward = FORWARD.test(reply);
+  reply = reply.replace(FORWARD, "").trim();
+  const h = recall(senderKey);
+  h.push({ from: "them", text: text || "(Bild)", at: Date.now() }, { from: "bot", text: reply, at: Date.now() });
+  histories.set(senderKey, h.slice(-HISTORY_TURNS));
+
+  // Suggestions go to the admin(s) privately, unless the admin wrote it themselves.
+  const forward = wantsForward && text
+    ? members.filter((x) => x.is_admin && x.phone && x.id !== member?.id).map((x) => digits(x.phone))
+    : [];
+  return { reply, forward, sender };
+}
+
+async function compose({ senderKey, sender, member, facts, text, quoted, image }) {
   // Plan facts only for plan questions; otherwise the model drags every chat back to cleaning.
   const aboutPlan = PLAN_WORDS.test(text);
   return replyLine(

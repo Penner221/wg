@@ -106,22 +106,27 @@ function isMe(jid) {
 
 /** Answers group messages that reply to the bot or @mention it. */
 async function handleIncoming(msg) {
-  if (!ready || !groupJid || msg.key.fromMe || msg.key.remoteJid !== groupJid) return;
+  const chat = msg.key.remoteJid ?? "";
+  if (!ready || !groupJid || msg.key.fromMe) return;
+  const privateChat = chat.endsWith("@s.whatsapp.net") || chat.endsWith("@lid");
+  if (chat !== groupJid && !privateChat) return; // other groups, status updates, channels
   // Disappearing / view-once messages wrap the real content one level deeper.
   const m = msg.message?.ephemeralMessage?.message ?? msg.message?.viewOnceMessageV2?.message ?? msg.message;
   // Text lives in different fields: plain text, text with reply/mention, or the caption of an image or video.
   const text = (m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? "").trim();
   const ctx = Object.values(m ?? {}).find((part) => part?.contextInfo)?.contextInfo;
-  if ((!text && !m?.imageMessage) || !ctx) return;
-  const repliedToBot = isMe(ctx.participant);
-  const mentionedBot = (ctx.mentionedJid ?? []).some(isMe);
-  if (!repliedToBot && !mentionedBot) return;
+  if (!text && !m?.imageMessage) return;
+  // In the group only replies to the bot and @mentions count; in a private chat every message does.
+  const repliedToBot = isMe(ctx?.participant);
+  const mentionedBot = (ctx?.mentionedJid ?? []).some(isMe);
+  if (!privateChat && !repliedToBot && !mentionedBot) return;
 
-  // In groups the sender is often a LID; the phone-number form is in participantAlt / participantPn.
-  const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant].find((j) => j?.endsWith("@s.whatsapp.net"));
-  const senderKey = msg.key.participant ?? pn ?? "unknown";
+  // Senders are often LIDs; the phone-number form is in the ...Alt / ...Pn fields.
+  const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant, msg.key.remoteJidAlt, chat]
+    .find((j) => j?.endsWith("@s.whatsapp.net"));
+  const senderKey = (privateChat ? chat : msg.key.participant) ?? pn ?? "unknown";
   console.log(`Reply requested by ${msg.pushName ?? senderKey}`);
-  scheduleReply(senderKey, () => respond(msg, m, ctx, text, repliedToBot, pn, senderKey));
+  scheduleReply(senderKey, () => respond(msg, m, ctx, text, repliedToBot, pn, senderKey, privateChat));
 }
 
 // One waiting reply per person: messages sent in quick succession are not dropped,
@@ -148,9 +153,9 @@ function scheduleReply(senderKey, job) {
   }, wait);
 }
 
-async function respond(msg, m, ctx, text, repliedToBot, pn, senderKey) {
+async function respond(msg, m, ctx, text, repliedToBot, pn, senderKey, privateChat) {
   const quoted = repliedToBot
-    ? (ctx.quotedMessage?.conversation ?? ctx.quotedMessage?.extendedTextMessage?.text ?? null)
+    ? (ctx?.quotedMessage?.conversation ?? ctx?.quotedMessage?.extendedTextMessage?.text ?? null)
     : null;
   // Screenshots and photos go to Claude too, so the bot can comment on what it sees.
   let image = null;
@@ -162,9 +167,27 @@ async function respond(msg, m, ctx, text, repliedToBot, pn, senderKey) {
       console.error("Image download failed:", error.message);
     }
   }
-  const reply = await answer({ senderKey, senderNumber: pn?.split("@")[0], pushName: msg.pushName, text, quoted, image });
+  const result = await answer({
+    senderKey,
+    senderNumber: pn?.split("@")[0],
+    pushName: msg.pushName,
+    text,
+    quoted,
+    image,
+    privateChat,
+  });
+  if (!result) return;
+  const { reply, forward, sender } = result;
   if (DRY_RUN) console.log(`[dry run reply]\n${reply}\n`);
-  else await sock.sendMessage(groupJid, { text: reply }, { quoted: msg });
+  else await sock.sendMessage(msg.key.remoteJid, { text: reply }, { quoted: msg });
+
+  // Suggestions are passed on to the WG boss in a private chat.
+  for (const number of forward) {
+    const note = `📮 Vorschlag von ${sender}${privateChat ? " (privat an den Bot)" : " (aus der Gruppe)"}:\n„${text}“`;
+    console.log(`Forwarding suggestion from ${sender}`);
+    if (DRY_RUN) console.log(`[dry run forward to ${number}]\n${note}\n`);
+    else await sock.sendMessage(`${number}@s.whatsapp.net`, { text: note });
+  }
 }
 
 async function post(messages) {
