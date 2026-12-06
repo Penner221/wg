@@ -5,6 +5,7 @@ import {
   type Absence,
   type Duty,
   type HouseRule,
+  type RuleApproval,
   type Member,
   type Payment,
   type Settings,
@@ -81,7 +82,7 @@ export async function loadState() {
   const planner = makePlanner(settings, members, duties, absences);
   await ensureScheduledTasks(settings, templates, realPeriod, planner.templateAssignee);
 
-  const [tasksRes, paymentsRes, broadcastsRes, moodRes, rulesRes, violationsRes] = await Promise.all([
+  const [tasksRes, paymentsRes, broadcastsRes, moodRes, rulesRes, violationsRes, approvalsRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
     client.from("payments").select("*").order("created_at", { ascending: false }),
     client
@@ -93,10 +94,17 @@ export async function loadState() {
     client.from("mood_events").select("member_id, kind, created_at"),
     client.from("house_rules").select("*").order("sort_order").order("created_at"),
     client.from("violations").select("*").order("created_at", { ascending: false }),
+    client.from("rule_approvals").select("*"),
   ]);
   const rules = (rulesRes.data ?? []) as HouseRule[];
   const violations = (violationsRes.data ?? []) as Violation[];
   const ruleById = new Map(rules.map((r) => [r.id, r]));
+  // Who agreed to which proposed rule (member ids, proposer excluded)
+  const approvals = new Map<string, string[]>();
+  for (const a of (approvalsRes.data ?? []) as RuleApproval[]) {
+    if (a.member_id === ruleById.get(a.rule_id)?.proposed_by) continue;
+    approvals.set(a.rule_id, [...(approvals.get(a.rule_id) ?? []), a.member_id]);
+  }
   const tasks = preview
     ? plannedTasks(settings, templates, 0, planner.templateAssignee)
     : ((tasksRes.data ?? []) as Task[]);
@@ -169,6 +177,7 @@ export async function loadState() {
     mood,
     rules,
     ruleById,
+    approvals,
     violations,
   };
 }

@@ -76,9 +76,13 @@ export type HouseRule = {
   fine_cents: number;
   reporters: "all" | "kueche"; // who may report a violation
   sort_order: number;
-  active: boolean;
+  active: boolean; // admin can switch an agreed rule off
+  status: "proposed" | "active" | "rejected"; // new rules start as proposals and need approval
+  proposed_by: string | null;
   created_at: string;
 };
+
+export type RuleApproval = { rule_id: string; member_id: string; created_at: string };
 
 /**
  * A reported rule violation. "open": posted to the group, the WG works out who it was.

@@ -82,6 +82,14 @@ export async function outboxMessages() {
       text = p.text;
     } else if (n.kind === "kitchen_broadcast") {
       text = `📢 Küchendienst (${p.from}): ${p.text}`;
+    } else if (n.kind === "rule_proposed") {
+      text =
+        `📜 Neuer Regelvorschlag von ${p.from}: „${p.title}“ (Strafe ${p.fine})\n` +
+        `Gilt, sobald ${p.needed === 1 ? "jemand anderes" : `${p.needed} andere`} in der App zustimmt: ${APP_URL}/regeln`;
+    } else if (n.kind === "rule_activated") {
+      text = `✅ Neue WG-Regel gilt ab jetzt: „${p.title}“ (Strafe ${p.fine}). Vorgeschlagen von ${p.from}, zugestimmt: ${p.approvers.join(", ")}.`;
+    } else if (n.kind === "rule_rejected") {
+      text = p.own ? `📜 ${p.by} hat den Regelvorschlag „${p.title}“ zurückgezogen.` : `📜 Regelvorschlag „${p.title}“ wurde abgelehnt (${p.by}).`;
     } else if (n.kind === "violation_reported") {
       text = await violationReportText(p);
     } else if (n.kind === "violation_fined") {

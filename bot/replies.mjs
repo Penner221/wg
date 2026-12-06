@@ -106,7 +106,10 @@ async function planFacts(now = new Date()) {
       ". Abhaken als gekauft geht in der App.",
   );
 
-  // House rules with fixed fines, maintained by the admin in the app. Numbered so a report can name one.
+  lines.push(
+    `Neue Regeln kann jede Person in der App unter ${APP_URL}/regeln vorschlagen; sie gelten, sobald eine andere Person zustimmt.`,
+  );
+  // House rules with fixed fines, agreed by the WG in the app. Numbered so a report can name one.
   const { data: rules } = await db.from("house_rules").select("*").eq("active", true).order("sort_order").order("created_at");
   if (rules?.length) {
     lines.push(

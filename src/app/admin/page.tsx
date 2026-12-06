@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { updateMembers, updateStartDate } from "../actions";
-import { addRule, updateRule } from "../rule-actions";
+import { proposeRule, updateRule } from "../rule-actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 import { TONE_LABEL } from "@/lib/mood";
@@ -74,11 +74,11 @@ export default async function Admin() {
 
       <Card title="Regeln">
         <p className="mb-3 text-sm text-stone-500">
-          Jede Regel hat eine feste Strafe. Verstöße melden alle (oder nur der Küchendienst) unter „Regeln“; der Bot kennt die
-          Regeln und beantwortet Fragen dazu.
+          Hier änderst du geltende Regeln. Neue Regeln sind Vorschläge (auch deine): Sie gelten erst, wenn jemand anderes unter
+          „Regeln“ zustimmt.
         </p>
         <div className="space-y-3">
-          {s.rules.map((r) => (
+          {s.rules.filter((r) => r.status === "active").map((r) => (
             <form key={r.id} action={updateRule} className={`space-y-2 rounded-md border p-3 ${r.active ? "border-stone-200" : "border-stone-200 opacity-60"}`}>
               <input type="hidden" name="ruleId" value={r.id} />
               <input name="title" required defaultValue={r.title} className="w-full rounded-md border border-stone-300 p-2 text-sm font-medium" />
@@ -97,7 +97,7 @@ export default async function Admin() {
               </div>
             </form>
           ))}
-          <form action={addRule} className="space-y-2 rounded-md border border-dashed border-stone-300 p-3">
+          <form action={proposeRule} className="space-y-2 rounded-md border border-dashed border-stone-300 p-3">
             <input name="title" required placeholder="Neue Regel, z. B. Geschirr über Nacht stehen lassen" className="w-full rounded-md border border-stone-300 p-2 text-sm" />
             <textarea name="description" rows={2} placeholder="Genauer erklärt (optional)" className="w-full rounded-md border border-stone-300 p-2 text-sm" />
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -107,7 +107,7 @@ export default async function Admin() {
                 <option value="all">Melden: alle</option>
                 <option value="kueche">Melden: nur Küchendienst</option>
               </select>
-              <Button>Regel hinzufügen</Button>
+              <Button>Regel vorschlagen</Button>
             </div>
           </form>
         </div>

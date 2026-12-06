@@ -4,9 +4,19 @@ import type { HouseRule, Member, Violation } from "./db";
 /** How long the fined person may object after a fine is released. */
 export const OBJECTION_HOURS = 48;
 
+/** A proposed rule takes effect once this many other flatmates agreed. */
+export const APPROVALS_NEEDED = 1;
+
+export const isInForce = (rule: HouseRule) => rule.status === "active" && rule.active;
+
+/** Others may agree to a proposal once; the proposer can't approve their own. */
+export function canApprove(s: State, rule: HouseRule, me: Member): boolean {
+  return rule.status === "proposed" && rule.proposed_by !== me.id && !(s.approvals.get(rule.id) ?? []).includes(me.id);
+}
+
 /** Rules that are "kueche only" may be reported by the kitchen person and the admin; all others by everyone. */
 export function canReport(s: State, rule: HouseRule, me: Member): boolean {
-  if (!rule.active) return false;
+  if (!isInForce(rule)) return false;
   if (rule.reporters === "all" || me.is_admin) return true;
   return s.dutyHolder("kueche", s.period)?.id === me.id;
 }

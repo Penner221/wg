@@ -1,9 +1,26 @@
-import { decideObjection, dropViolation, objectViolation, releaseViolation, reportViolation } from "../rule-actions";
+import {
+  approveRule,
+  decideObjection,
+  dropViolation,
+  objectViolation,
+  proposeRule,
+  releaseViolation,
+  reportViolation,
+  withdrawRule,
+} from "../rule-actions";
 import { Button, Card, NotLoggedIn } from "@/components/ui";
 import { currentMember, loadState } from "@/lib/data";
 import type { Violation } from "@/lib/db";
 import { euro, formatDate } from "@/lib/rules";
-import { canObject, canReport, canSettle, OBJECTION_HOURS } from "@/lib/violations";
+import {
+  APPROVALS_NEEDED,
+  canApprove,
+  canObject,
+  canReport,
+  canSettle,
+  isInForce,
+  OBJECTION_HOURS,
+} from "@/lib/violations";
 
 const field = "w-full rounded-md border border-stone-300 bg-white p-2 text-sm";
 
@@ -17,7 +34,8 @@ export default async function Regeln() {
   const pending = s.violations.filter((v) => v.status === "open" || v.status === "disputed");
   const recent = s.violations.filter((v) => v.status === "fined" || v.status === "dropped").slice(0, 10);
   const reportable = s.rules.filter((r) => canReport(s, r, me));
-  const activeRules = s.rules.filter((r) => r.active);
+  const activeRules = s.rules.filter(isInForce);
+  const proposals = s.rules.filter((r) => r.status === "proposed");
 
   return (
     <>
@@ -131,6 +149,66 @@ export default async function Regeln() {
             ))}
           </ul>
         )}
+      </Card>
+
+      <Card title="Regelvorschläge" aside={proposals.length ? `${proposals.length}` : undefined}>
+        {proposals.length > 0 && (
+          <ul className="-my-1 mb-3 divide-y divide-stone-100">
+            {proposals.map((r) => {
+              const agreed = (s.approvals.get(r.id) ?? []).map((id) => name(id));
+              return (
+                <li key={r.id} className="space-y-1.5 py-2.5 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-medium">{r.title}</span>
+                    <span className="shrink-0 tabular-nums text-stone-600">{euro(r.fine_cents)}</span>
+                  </div>
+                  {r.description && <p className="text-xs text-stone-600">{r.description}</p>}
+                  <p className="text-xs text-stone-500">
+                    Vorschlag von {name(r.proposed_by)}
+                    {r.reporters === "kueche" && " · melden: nur Küchendienst"} · Zustimmung {agreed.length}/{APPROVALS_NEEDED}
+                    {agreed.length > 0 && ` (${agreed.join(", ")})`}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {canApprove(s, r, me) && (
+                      <form action={approveRule}>
+                        <input type="hidden" name="ruleId" value={r.id} />
+                        <Button>Zustimmen</Button>
+                      </form>
+                    )}
+                    {(r.proposed_by === me.id || me.is_admin) && (
+                      <form action={withdrawRule}>
+                        <input type="hidden" name="ruleId" value={r.id} />
+                        <button className="text-xs text-stone-500 underline hover:text-stone-800">
+                          {r.proposed_by === me.id ? "Zurückziehen" : "Ablehnen"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <details open={proposals.length === 0}>
+          <summary className="cursor-pointer text-sm text-stone-700">Neue Regel vorschlagen</summary>
+          <form action={proposeRule} className="mt-2 space-y-2">
+            <input name="title" required maxLength={120} placeholder="z. B. Geschirr über Nacht stehen lassen" className={field} />
+            <textarea name="description" rows={2} maxLength={600} placeholder="Genauer erklärt (optional)" className={field} />
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <input name="fine" inputMode="decimal" placeholder="Strafe" className="w-20 rounded-md border border-stone-300 bg-white p-2" />
+              <span className="text-stone-500">€</span>
+              <select name="reporters" defaultValue="all" className="rounded-md border border-stone-300 bg-white p-2">
+                <option value="all">Melden: alle</option>
+                <option value="kueche">Melden: nur Küchendienst</option>
+              </select>
+            </div>
+            <Button>Vorschlagen</Button>
+          </form>
+        </details>
+        <p className="mt-2 text-xs text-stone-500">
+          Ein Vorschlag gilt, sobald {APPROVALS_NEEDED === 1 ? "eine andere Person" : `${APPROVALS_NEEDED} andere`} zugestimmt hat. Der Bot
+          kündigt Vorschläge und neue Regeln in der Gruppe an.
+        </p>
       </Card>
 
       {recent.length > 0 && (

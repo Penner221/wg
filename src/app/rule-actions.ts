@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, type Member, type Violation } from "@/lib/db";
 import { currentMember, loadState } from "@/lib/data";
 import { euro } from "@/lib/rules";
-import { canObject, canReport, canSettle } from "@/lib/violations";
+import { APPROVALS_NEEDED, canApprove, canObject, canReport, canSettle } from "@/lib/violations";
 
 async function requireMember(): Promise<Member> {
   const me = await currentMember();
@@ -42,20 +42,65 @@ async function loadViolation(id: string): Promise<Violation> {
   return data as Violation;
 }
 
-// --- Rules (admin) ---
+// --- Rules: anyone proposes, others agree, then the rule is in force ---
 
-export async function addRule(formData: FormData) {
-  await requireAdmin();
+export async function proposeRule(formData: FormData) {
+  const me = await requireMember();
   const title = text(formData, "title", 120);
   if (!title) return;
+  const fine = cents(formData, "fine");
+  const reporters = formData.get("reporters") === "kueche" ? "kueche" : "all";
   const { count } = await db().from("house_rules").select("id", { count: "exact", head: true });
   await db().from("house_rules").insert({
     title,
     description: text(formData, "description", 600),
-    fine_cents: cents(formData, "fine"),
-    reporters: formData.get("reporters") === "kueche" ? "kueche" : "all",
+    fine_cents: fine,
+    reporters,
     sort_order: count ?? 0,
+    status: "proposed",
+    active: false,
+    proposed_by: me.id,
   });
+  await notify("rule_proposed", { from: me.name, title, fine: euro(fine), needed: APPROVALS_NEEDED });
+  refresh();
+}
+
+export async function approveRule(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const rule = s.ruleById.get(String(formData.get("ruleId")));
+  if (!rule || !canApprove(s, rule, me)) return;
+  await db().from("rule_approvals").upsert({ rule_id: rule.id, member_id: me.id }, { ignoreDuplicates: true });
+
+  const approvers = [...(s.approvals.get(rule.id) ?? []), me.id];
+  if (approvers.length >= APPROVALS_NEEDED) {
+    const { data } = await db()
+      .from("house_rules")
+      .update({ status: "active", active: true })
+      .eq("id", rule.id)
+      .eq("status", "proposed")
+      .select("id");
+    if (data?.length) {
+      await notify("rule_activated", {
+        title: rule.title,
+        fine: euro(rule.fine_cents),
+        from: s.memberById.get(rule.proposed_by ?? "")?.name,
+        approvers: approvers.map((id) => s.memberById.get(id)?.name).filter(Boolean),
+      });
+    }
+  }
+  refresh();
+}
+
+/** The proposer withdraws, or the admin rejects, a rule that isn't in force yet. */
+export async function withdrawRule(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const rule = s.ruleById.get(String(formData.get("ruleId")));
+  if (!rule || rule.status !== "proposed") return;
+  if (rule.proposed_by !== me.id && !me.is_admin) throw new Error("Nur wer vorgeschlagen hat oder der Admin");
+  await db().from("house_rules").update({ status: "rejected" }).eq("id", rule.id);
+  await notify("rule_rejected", { title: rule.title, by: me.name, own: rule.proposed_by === me.id });
   refresh();
 }
 
