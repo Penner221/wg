@@ -72,14 +72,6 @@ export default async function Home() {
         </div>
       )}
 
-      <div className="flex items-center gap-2.5 rounded-xl border border-line bg-white px-3.5 py-2.5 text-[15px] text-body">
-        <span className={mood.color}><mood.Icon /></span>
-        <span>
-          Der Bot ist <strong className="font-semibold text-ink">{mood.text}</strong> mit dir
-          {reason && <span className="text-muted"> {reason}</span>}
-        </span>
-      </div>
-
       <section>
         <SectionTitle aside={myDuty ? `Dienst: ${myDuty.name}` : iAmAway ? "Abwesend" : undefined}>Deine Aufgaben</SectionTitle>
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
@@ -112,6 +104,15 @@ export default async function Home() {
           <ActivityList items={feed} now={s.now} />
         </div>
       </section>
+
+      {/* Secondary info: kept quiet at the bottom */}
+      <p className="flex items-center gap-2 px-1 text-[13px] text-muted">
+        <span className={mood.color}><mood.Icon size={16} /></span>
+        <span>
+          Bot-Laune dir gegenüber: <span className="font-medium text-body">{mood.text}</span>
+          {reason && ` ${reason}`}
+        </span>
+      </p>
     </>
   );
 }
