@@ -108,7 +108,7 @@ export async function periodAnnouncement(tick) {
     const cover = d.coversFor ? ` (für ${d.coversFor})` : "";
     const dues = d.tasks.length
       ? ` · bis ${[...new Set(d.tasks.map((t) => t.due).sort().map(deadline))].join(" und ")}`
-      : " · auf Hinweis";
+      : " · bei Bedarf";
     return `• ${d.name}: ${d.member}${cover}${dues}`;
   });
   return `${line}\n\n📋 Periode ${tick.period + 1} (${day(tick.start)} – ${deadline(tick.end)})\n${lines.join("\n")}\n\n${APP_URL}`;

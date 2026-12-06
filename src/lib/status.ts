@@ -28,7 +28,7 @@ export function dutyStatus(s: State, dutyKey: string): { tone: Tone; text: strin
   if (hints.length > 0) return { tone: "open", text: `Hinweis bis ${formatDeadline(hints[0].due_at)}` };
   const waiting = scheduled.map((t) => s.blockedBy(t)).find(Boolean);
   if (waiting) return { tone: "open", text: `Wartet auf ${s.memberById.get(waiting.assignee_id)?.name}` };
-  if (scheduled.length === 0) return { tone: "idle", text: "Nichts offen" };
+  if (scheduled.length === 0) return { tone: "idle", text: "Bei Bedarf" };
   const done = scheduled.filter((t) => t.done_at).length;
   if (done === scheduled.length) return { tone: "done", text: "Erledigt" };
   return { tone: "open", text: `${done} von ${scheduled.length} erledigt` };

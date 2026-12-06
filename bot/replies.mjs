@@ -1,5 +1,6 @@
 // Answers group members who reply to the bot or mention it.
 // Claude gets a plain-text summary of the plan, so questions like "who has the bathroom?" get true answers.
+import fs from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { moods, recordChatMood } from "./mood.mjs";
 import { replyLine } from "./voice.mjs";
@@ -13,7 +14,7 @@ const PER_PERSON_GAP = 10 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
-  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt/i;
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt|aufgabe|regel|geschirr|wegräum|wegraeum|aufräum|aufraeum|sauber|dreck/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -29,6 +30,16 @@ const when = (iso) =>
 const dayLabel = (d) =>
   new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "short", day: "2-digit", month: "2-digit" }).format(d);
 const digits = (s) => (s ?? "").replace(/\D/g, "");
+
+// Free-text house rules the admin writes (what exactly belongs to each duty etc.); read fresh so edits apply without a restart.
+const RULES_FILE = new URL("./wg-regeln.md", import.meta.url);
+function wgRules() {
+  try {
+    return fs.readFileSync(RULES_FILE, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
 
 /** Milliseconds until this sender may get the next reply (0 = now), or null when the daily budget is used up. */
 export function replyDelay(senderKey, now = Date.now()) {
@@ -81,6 +92,18 @@ async function planFacts(now = new Date()) {
     return `${duty.name}: ${task ? name.get(task.assignee_id) : (base?.name ?? "niemand")}`;
   });
   lines.push(`Dienste ${p < 0 ? "in der ersten Periode" : "diese Periode"}: ${holders.join("; ")}.`);
+
+  // What each duty consists of, as set up in the app
+  const KIND = { period: "einmal pro Periode", week: "jede Woche", hint: "nur auf Hinweis, 24 h Frist" };
+  lines.push("Aufgaben pro Dienst (mit Strafe bei verpasster Frist):");
+  for (const duty of duties) {
+    const items = templates
+      .filter((t) => t.duty_key === duty.key)
+      .map((t) => `${t.name} (${KIND[t.kind] ?? t.kind}, ${(t.base_fine_cents / 100).toFixed(2).replace(".", ",")} €)`);
+    if (items.length) lines.push(`- ${duty.name}: ${items.join("; ")}`);
+  }
+  const rules = wgRules();
+  if (rules) lines.push(`WG-Regeln und Details zu den Diensten:\n${rules}`);
 
   const open = (tasks ?? []).filter((t) => p >= 0 && (t.period_index <= p || t.created_by !== null));
   if (open.length === 0) lines.push("Offene Aufgaben: keine.");

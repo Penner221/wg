@@ -18,10 +18,14 @@ export function Button({
   children,
   variant = "primary",
   disabled,
+  name,
+  value,
 }: {
   children: ReactNode;
   variant?: "primary" | "secondary";
   disabled?: boolean;
+  name?: string;
+  value?: string;
 }) {
   const styles =
     variant === "primary"
@@ -30,6 +34,8 @@ export function Button({
   return (
     <button
       type="submit"
+      name={name}
+      value={value}
       disabled={disabled}
       className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${styles}`}
     >

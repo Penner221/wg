@@ -69,6 +69,7 @@ export async function sendDutyHint(formData: FormData) {
   const holder = state.dutyHolder(dutyKey, state.period)!;
   const template = state.templateByKey.get(templateKey)!;
   const due = new Date(state.now.getTime() + (template.hint_hours ?? 24) * 3600 * 1000);
+  const note = String(formData.get("note") ?? "").trim().slice(0, 200) || null;
 
   await db().from("tasks").insert({
     template_key: templateKey,
@@ -76,11 +77,13 @@ export async function sendDutyHint(formData: FormData) {
     period_index: state.period,
     due_at: due.toISOString(),
     created_by: me.id,
+    note,
   });
   await notify("hint", {
     to: holder.name,
     from: me.name,
     task: template.name,
+    note,
     due: due.toISOString(),
     roast_level: state.mood(holder.id).reminderTone,
   });

@@ -166,19 +166,23 @@ export default async function Home() {
       </Card>
 
       <Card title="Hinweis senden">
-        <div className="flex flex-wrap gap-2">
-          {HINTS.map(([key, label]) => {
-            const lock = hintLockReason(s, key);
-            return (
-              <form key={key} action={sendDutyHint}>
-                <input type="hidden" name="templateKey" value={key} />
-                <Button variant="secondary" disabled={!!lock}>{label}</Button>
-              </form>
-            );
-          })}
-        </div>
+        <form action={sendDutyHint} className="space-y-2">
+          <input
+            name="note"
+            maxLength={200}
+            placeholder="Was genau? (optional, z. B. Gelber Sack quillt über)"
+            className="w-full rounded-md border border-stone-300 bg-white p-2 text-sm"
+          />
+          <div className="flex flex-wrap gap-2">
+            {HINTS.map(([key, label]) => (
+              <Button key={key} variant="secondary" name="templateKey" value={key} disabled={!!hintLockReason(s, key)}>
+                {label}
+              </Button>
+            ))}
+          </div>
+        </form>
         <p className="mt-2 text-xs text-stone-500">
-          Geht an die zuständige Person, Frist 24 Stunden. Ausgegraut: Hinweis läuft bereits oder wurde gerade erledigt.
+          Geht mit deinem Text an die zuständige Person, Frist 24 Stunden. Ausgegraut: Hinweis läuft bereits oder wurde gerade erledigt.
         </p>
       </Card>
 
