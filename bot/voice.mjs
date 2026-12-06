@@ -37,6 +37,9 @@ const TAGS = `Markierungen am Anfang deiner Antwort (werden entfernt, niemand si
   Sag dann in deinem Ton, dass du das an den WG-Boss weitergibst.
 - [BELEIDIGT], wenn die Nachricht dich beleidigt oder runtermacht (nicht bei harmlosem Spaß).
 - [NETT], wenn die Nachricht ausdrücklich nett zu dir ist: Dank, Lob, Kompliment, freundliche Frage.
+- [EINKAUF: Salz; Klopapier], wenn jemand sagt, dass in der WG etwas fehlt, leer ist oder gekauft werden muss
+  (Lebensmittel, Putzmittel, Haushaltskram). Nur die Dinge, kurz und ohne Mengenfloskeln, getrennt mit Semikolon.
+  Sag dann kurz, dass es auf der Einkaufsliste steht. Nicht bei Fragen nach der Liste und nicht bei Witzen.
 Mehrere sind möglich, z. B. [WEITERLEITEN][BELEIDIGT]. Passt keine, schreib keine.`;
 
 const REPLY_SYSTEM = `Du bist der Putzplan-Bot einer 5er-WG in deren WhatsApp-Gruppe. Jemand hat dir geantwortet oder dich erwähnt.

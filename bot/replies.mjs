@@ -14,7 +14,7 @@ const PER_PERSON_GAP = 10 * 1000;
 const MAX_PER_DAY = 60;
 const lastReply = new Map();
 const PLAN_WORDS =
-  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt|aufgabe|regel|geschirr|wegräum|wegraeum|aufräum|aufraeum|sauber|dreck/i;
+  /putz|dienst|bad|küche|kueche|müll|muell|pfand|flur|frist|straf|plan|app\b|abhak|erledigt|dran\b|zuständig|periode|abwesen|urlaub|hinweis|kasse|link|login|anmeld|eingeloggt|aufgabe|regel|geschirr|wegräum|wegraeum|aufräum|aufraeum|sauber|dreck|einkauf|kaufen|fehlt|alle\b|leer\b|liste/i;
 let today = { date: "", count: 0 };
 
 const berlinDate = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d);
@@ -102,6 +102,16 @@ async function planFacts(now = new Date()) {
       .map((t) => `${t.name} (${KIND[t.kind] ?? t.kind}, ${(t.base_fine_cents / 100).toFixed(2).replace(".", ",")} €)`);
     if (items.length) lines.push(`- ${duty.name}: ${items.join("; ")}`);
   }
+  // Shopping list: the Pfand person also does the WG shopping
+  const { data: shopping } = await db.from("shopping_items").select("text").is("done_at", null).order("created_at");
+  const pfand = duties.find((x) => x.key === "pfand");
+  const buyer = pfand ? holders[duties.indexOf(pfand)].split(": ")[1] : null;
+  lines.push(
+    `Einkaufsliste (einkaufen muss ${buyer ?? "die Pfand-Person"}, wer Pfand/Altglas hat, macht auch den WG-Einkauf): ` +
+      (shopping?.length ? shopping.map((x) => x.text).join(", ") : "leer") +
+      ". Abhaken als gekauft geht in der App.",
+  );
+
   const rules = wgRules();
   if (rules) lines.push(`WG-Regeln und Details zu den Diensten:\n${rules}`);
 
@@ -136,7 +146,25 @@ function recall(key, now = Date.now()) {
 }
 
 // Markers Claude puts at the start of a reply: forward to the boss, and how the message treated the bot
-const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT)\]\s*)+)/;
+const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT|EINKAUF:[^\]]*)\]\s*)+)/;
+
+/** Puts things from an [EINKAUF: a; b] tag on the shopping list, skipping what is already there. */
+async function addToShoppingList(tags, memberId) {
+  const wanted = [...tags.matchAll(/\[EINKAUF:([^\]]*)\]/g)]
+    .flatMap((m) => m[1].split(/[;,]/))
+    .map((x) => x.trim().slice(0, 100))
+    .filter(Boolean);
+  if (wanted.length === 0) return;
+  const { data: open } = await db.from("shopping_items").select("text").is("done_at", null);
+  const have = new Set((open ?? []).map((x) => x.text.toLowerCase()));
+  const rows = [...new Set(wanted)]
+    .filter((x) => !have.has(x.toLowerCase()))
+    .map((text) => ({ text, added_by: memberId ?? null, source: "whatsapp" }));
+  if (rows.length === 0) return;
+  const { error } = await db.from("shopping_items").insert(rows);
+  if (error) console.error("Shopping list insert failed:", error.message);
+  else console.log("Shopping list +", rows.map((r) => r.text).join(", "));
+}
 
 /**
  * Answers one message. Returns null when nobody should be answered (private chat from a non-member),
@@ -154,6 +182,7 @@ export async function answer({ senderKey, senderNumber, pushName, text, quoted, 
   const tags = reply.match(TAGS)?.[1] ?? "";
   reply = reply.replace(TAGS, "").trim();
   const wantsForward = tags.includes("WEITERLEITEN");
+  await addToShoppingList(tags, member?.id);
   // Insults and friendliness change the bot's mood towards this person (once per day each)
   if (member && tags.includes("BELEIDIGT")) await recordChatMood(member.id, "insult");
   else if (member && tags.includes("NETT")) await recordChatMood(member.id, "nice");

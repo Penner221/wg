@@ -230,3 +230,20 @@ export async function deleteAbsence(formData: FormData) {
   await replanOpenTasks();
   refreshAll();
 }
+
+/** Adds something the WG needs to buy; the shopping person (Pfand duty) sees it in the app. */
+export async function addShoppingItem(formData: FormData) {
+  const me = await requireMember();
+  const text = String(formData.get("text") ?? "").trim().slice(0, 100);
+  if (!text) return;
+  await db().from("shopping_items").insert({ text, added_by: me.id, source: "app" });
+  refreshAll();
+}
+
+/** Marks an item as bought, which removes it from the list. Anyone may do this. */
+export async function markShoppingBought(formData: FormData) {
+  const me = await requireMember();
+  const id = String(formData.get("itemId"));
+  await db().from("shopping_items").update({ done_at: new Date().toISOString(), done_by: me.id }).eq("id", id).is("done_at", null);
+  refreshAll();
+}

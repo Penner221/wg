@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { addAbsence, deleteAbsence, sendDutyHint, sendKitchenHint, updateProfile } from "./actions";
+import { addAbsence, addShoppingItem, deleteAbsence, markShoppingBought, sendDutyHint, sendKitchenHint, updateProfile } from "./actions";
 import { TaskRow } from "@/components/task-row";
 import { Button, Card, Dot, NotLoggedIn } from "@/components/ui";
 import { currentMember, hintLockReason, loadState } from "@/lib/data";
@@ -7,6 +7,7 @@ import type { Task } from "@/lib/db";
 import { euro, formatDate, periodStart } from "@/lib/rules";
 import { dutyStatus, TONE_DOT, TONE_TEXT } from "@/lib/status";
 import { TONE_LABEL } from "@/lib/mood";
+import { openShoppingItems } from "@/lib/shopping";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -19,7 +20,7 @@ const HINTS = [
 export default async function Home() {
   const me = await currentMember();
   if (!me) return <NotLoggedIn />;
-  const s = await loadState();
+  const [s, shopping] = await Promise.all([loadState(), openShoppingItems()]);
 
   const hasDefaultName = /^Person \d+$/.test(me.name);
 
@@ -163,6 +164,48 @@ export default async function Home() {
             );
           })}
         </ul>
+      </Card>
+
+      <Card
+        title="Einkaufsliste"
+        aside={(() => {
+          const buyer = s.dutyHolder("pfand", s.period);
+          return buyer ? `Einkauf: ${buyer.id === me.id ? "du" : buyer.name}` : undefined;
+        })()}
+      >
+        {shopping.length === 0 ? (
+          <p className="text-sm text-stone-500">Nichts auf der Liste.</p>
+        ) : (
+          <ul className="-my-1 mb-2 divide-y divide-stone-100">
+            {shopping.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                <span className="min-w-0">
+                  {item.text}
+                  <span className="text-xs text-stone-400">
+                    {" "}
+                    · {s.memberById.get(item.added_by ?? "")?.name ?? "jemand"}
+                    {item.source === "whatsapp" ? " per WhatsApp" : ""}
+                  </span>
+                </span>
+                <form action={markShoppingBought}>
+                  <input type="hidden" name="itemId" value={item.id} />
+                  <button className="text-xs text-stone-500 underline hover:text-stone-800">Gekauft</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form action={addShoppingItem} className="mt-2 flex gap-2">
+          <input
+            name="text"
+            required
+            maxLength={100}
+            placeholder="Was fehlt? z. B. Salz"
+            className="min-w-0 flex-1 rounded-md border border-stone-300 bg-white p-2 text-sm"
+          />
+          <Button variant="secondary">Hinzufügen</Button>
+        </form>
+        <p className="mt-2 text-xs text-stone-500">Geht auch per WhatsApp: Bot markieren und schreiben, was fehlt.</p>
       </Card>
 
       <Card title="Hinweis senden">
