@@ -4,8 +4,11 @@ import type { HouseRule, Member, Violation } from "./db";
 /** How long the fined person may object after a fine is released. */
 export const OBJECTION_HOURS = 48;
 
-/** A proposed rule takes effect once this many other flatmates agreed. Nobody can vote a proposal down. */
-export const APPROVALS_NEEDED = 3;
+/** A rule needs this many supporters in total; the proposer counts as one. Nobody can vote a proposal down. */
+export const SUPPORT_NEEDED = 3;
+
+/** Approvals needed from flatmates other than the proposer. */
+export const APPROVALS_NEEDED = SUPPORT_NEEDED - 1;
 
 export const isInForce = (rule: HouseRule) => rule.status === "active" && rule.active;
 

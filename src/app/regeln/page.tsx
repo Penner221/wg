@@ -15,7 +15,7 @@ import { ago } from "@/lib/activity";
 import { currentMember, loadState } from "@/lib/data";
 import type { Violation } from "@/lib/db";
 import { euro } from "@/lib/rules";
-import { APPROVALS_NEEDED, canApprove, canObject, canSettle, isInForce, OBJECTION_HOURS } from "@/lib/violations";
+import { canApprove, canObject, canSettle, isInForce, OBJECTION_HOURS, SUPPORT_NEEDED } from "@/lib/violations";
 
 const box = "rounded-2xl border border-line bg-white";
 
@@ -38,7 +38,7 @@ export default async function Regeln() {
         right={
           <Sheet
             title="Regel vorschlagen"
-            sub={`Gilt, sobald ${APPROVALS_NEEDED} andere zugestimmt haben. Ablehnen kann man nicht, nur selbst zurückziehen. Der Bot kündigt es in der Gruppe an.`}
+            sub={`Gilt, sobald ${SUPPORT_NEEDED} Leute dafür sind (du zählst mit). Ablehnen kann man nicht, nur selbst zurückziehen. Der Bot kündigt es in der Gruppe an.`}
             triggerClassName="mt-1.5 flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-sm font-medium text-ink hover:bg-canvas"
             trigger={<><PlusIcon size={16} strokeWidth={2.2} />Vorschlagen</>}
           >
@@ -143,7 +143,7 @@ export default async function Regeln() {
                   {r.description && <p className="mt-1 text-sm text-body">{r.description}</p>}
                   <p className="mt-1 text-[13px] text-muted">
                     Vorschlag von {name(r.proposed_by)}
-                    {r.reporters === "kueche" && " · melden: nur Küchendienst"} · Zustimmung {agreed.length}/{APPROVALS_NEEDED}
+                    {r.reporters === "kueche" && " · melden: nur Küchendienst"} · Dafür {agreed.length + 1}/{SUPPORT_NEEDED}
                     {agreed.length > 0 && ` (${agreed.join(", ")})`}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
