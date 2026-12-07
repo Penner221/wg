@@ -97,6 +97,22 @@ export function buildActivity(s: State, shopping: ShoppingItem[], limit = 30): A
     });
   }
 
+  // Checklist points: open proposals (with a link to vote) and points that passed
+  for (const i of s.dutyItems) {
+    if (i.status === "withdrawn") continue;
+    const duty = s.duties.find((d) => d.key === i.duty_key)?.name ?? "Dienst";
+    const what = i.kind === "remove" ? `„${i.text}“ streichen` : `„${i.text}“`;
+    items.push({
+      id: `item-${i.id}`,
+      at: i.accepted_at ?? i.created_at,
+      kind: "rule",
+      actor: null,
+      text: i.status === "proposed" ? `Vorschlag ${duty}: ${what}` : i.kind === "remove" ? `${duty}: „${i.text}“ gestrichen` : `${duty}: „${i.text}“ gehört jetzt dazu`,
+      sub: i.proposed_by ? `von ${name(i.proposed_by)}` : undefined,
+      action: i.status === "proposed" ? { label: "Ansehen", href: `/dienst/${i.duty_key}` } : undefined,
+    });
+  }
+
   // Open things to settle first, then newest first
   return items
     .filter((a) => new Date(a.at) <= s.now)

@@ -88,11 +88,21 @@ export async function outboxMessages() {
     } else if (n.kind === "rule_proposed") {
       text =
         `📜 Neuer Regelvorschlag von ${p.from}: „${p.title}“ (Strafe ${p.fine})\n` +
-        `Gilt, sobald ${p.needed === 1 ? "jemand anderes" : `${p.needed} andere`} in der App zustimmt: ${APP_URL}/regeln`;
+        `Gilt, sobald ${p.needed} Leute dafür sind (${p.from} zählt mit). Abstimmen in der App: ${APP_URL}/regeln`;
     } else if (n.kind === "rule_activated") {
       text = `✅ Neue WG-Regel gilt ab jetzt: „${p.title}“ (Strafe ${p.fine}). Vorgeschlagen von ${p.from}, zugestimmt: ${p.approvers.join(", ")}.`;
     } else if (n.kind === "rule_rejected") {
       text = p.own ? `📜 ${p.by} hat den Regelvorschlag „${p.title}“ zurückgezogen.` : `📜 Regelvorschlag „${p.title}“ wurde abgelehnt (${p.by}).`;
+    } else if (n.kind === "item_proposed") {
+      text =
+        `🧽 ${p.from} schlägt für ${p.duty} vor: ${p.remove ? `„${p.text}“ streichen` : `„${p.text}“ gehört dazu`}\n` +
+        `Gilt, sobald ${p.needed} Leute dafür sind (${p.from} zählt mit). Abstimmen in der App: ${APP_URL}/dienst/${p.dutyKey}`;
+    } else if (n.kind === "item_accepted") {
+      text = p.remove
+        ? `🧽 ${p.duty}: „${p.text}“ ist gestrichen. Dafür: ${p.supporters.join(", ")}.`
+        : `🧽 ${p.duty}: „${p.text}“ gehört ab jetzt dazu. Dafür: ${p.supporters.join(", ")}.`;
+    } else if (n.kind === "item_withdrawn") {
+      text = `🧽 ${p.by} hat den Vorschlag für ${p.duty} zurückgezogen: ${p.remove ? `„${p.text}“ streichen` : `„${p.text}“`}.`;
     } else if (n.kind === "violation_reported") {
       text = await violationReportText(p);
     } else if (n.kind === "violation_fined") {

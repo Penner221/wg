@@ -85,6 +85,25 @@ export type HouseRule = {
 export type RuleApproval = { rule_id: string; member_id: string; created_at: string };
 
 /**
+ * A point on a duty's checklist ("what belongs to Bad putzen"). Points are added ("add") or
+ * struck ("remove", pointing at target_id) by proposal; a proposal passes with SUPPORT_NEEDED supporters.
+ */
+export type DutyItem = {
+  id: string;
+  duty_key: string;
+  text: string;
+  kind: "add" | "remove";
+  target_id: string | null;
+  status: "proposed" | "accepted" | "withdrawn";
+  removed_at: string | null; // set on an accepted "add" once a removal passed
+  proposed_by: string | null;
+  created_at: string;
+  accepted_at: string | null;
+};
+
+export type DutyItemApproval = { item_id: string; member_id: string; created_at: string };
+
+/**
  * A reported rule violation. "open": posted to the group, the WG works out who it was.
  * "fined": counts on the culprit's account. "disputed": culprit objected, the admin decides.
  * "dropped": no fine.

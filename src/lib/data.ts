@@ -4,6 +4,8 @@ import {
   db,
   type Absence,
   type Duty,
+  type DutyItem,
+  type DutyItemApproval,
   type HouseRule,
   type RuleApproval,
   type Member,
@@ -82,7 +84,7 @@ export async function loadState() {
   const planner = makePlanner(settings, members, duties, absences);
   await ensureScheduledTasks(settings, templates, realPeriod, planner.templateAssignee);
 
-  const [tasksRes, paymentsRes, broadcastsRes, moodRes, rulesRes, violationsRes, approvalsRes] = await Promise.all([
+  const [tasksRes, paymentsRes, broadcastsRes, moodRes, rulesRes, violationsRes, approvalsRes, itemsRes, itemApprovalsRes] = await Promise.all([
     client.from("tasks").select("*").order("due_at"),
     client.from("payments").select("*").order("created_at", { ascending: false }),
     client
@@ -95,6 +97,8 @@ export async function loadState() {
     client.from("house_rules").select("*").order("sort_order").order("created_at"),
     client.from("violations").select("*").order("created_at", { ascending: false }),
     client.from("rule_approvals").select("*"),
+    client.from("duty_items").select("*").order("created_at"),
+    client.from("duty_item_approvals").select("*"),
   ]);
   const rules = (rulesRes.data ?? []) as HouseRule[];
   const violations = (violationsRes.data ?? []) as Violation[];
@@ -104,6 +108,14 @@ export async function loadState() {
   for (const a of (approvalsRes.data ?? []) as RuleApproval[]) {
     if (a.member_id === ruleById.get(a.rule_id)?.proposed_by) continue;
     approvals.set(a.rule_id, [...(approvals.get(a.rule_id) ?? []), a.member_id]);
+  }
+  const dutyItems = (itemsRes.data ?? []) as DutyItem[];
+  const dutyItemById = new Map(dutyItems.map((i) => [i.id, i]));
+  // Who agreed to which checklist proposal (member ids, proposer excluded)
+  const itemApprovals = new Map<string, string[]>();
+  for (const a of (itemApprovalsRes.data ?? []) as DutyItemApproval[]) {
+    if (a.member_id === dutyItemById.get(a.item_id)?.proposed_by) continue;
+    itemApprovals.set(a.item_id, [...(itemApprovals.get(a.item_id) ?? []), a.member_id]);
   }
   const tasks = preview
     ? plannedTasks(settings, templates, 0, planner.templateAssignee)
@@ -179,6 +191,9 @@ export async function loadState() {
     ruleById,
     approvals,
     violations,
+    dutyItems,
+    dutyItemById,
+    itemApprovals,
   };
 }
 

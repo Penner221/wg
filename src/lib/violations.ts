@@ -1,5 +1,5 @@
 import type { State } from "./data";
-import type { HouseRule, Member, Violation } from "./db";
+import type { DutyItem, HouseRule, Member, Violation } from "./db";
 
 /** How long the fined person may object after a fine is released. */
 export const OBJECTION_HOURS = 48;
@@ -33,4 +33,20 @@ export function canObject(s: State, v: Violation, me: Member): boolean {
   // One objection per fine: once the admin kept it, it stays
   if (v.status !== "fined" || v.culprit_id !== me.id || !v.fined_at || v.objection) return false;
   return s.now.getTime() - new Date(v.fined_at).getTime() < OBJECTION_HOURS * 3600 * 1000;
+}
+
+// --- Duty checklists ---
+
+/** Points currently on a duty's checklist. */
+export function checklist(s: State, dutyKey: string): DutyItem[] {
+  return s.dutyItems.filter((i) => i.duty_key === dutyKey && i.kind === "add" && i.status === "accepted" && !i.removed_at);
+}
+
+/** Open proposals (new points and strikes) for one duty, or for all duties. */
+export function itemProposals(s: State, dutyKey?: string): DutyItem[] {
+  return s.dutyItems.filter((i) => i.status === "proposed" && (!dutyKey || i.duty_key === dutyKey));
+}
+
+export function canApproveItem(s: State, item: DutyItem, me: Member): boolean {
+  return item.status === "proposed" && item.proposed_by !== me.id && !(s.itemApprovals.get(item.id) ?? []).includes(me.id);
 }

@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, type Member, type Violation } from "@/lib/db";
 import { currentMember, loadState } from "@/lib/data";
 import { euro } from "@/lib/rules";
-import { APPROVALS_NEEDED, canApprove, canObject, canReport, canSettle } from "@/lib/violations";
+import { APPROVALS_NEEDED, canApprove, canApproveItem, canObject, canReport, canSettle, SUPPORT_NEEDED } from "@/lib/violations";
 
 async function requireMember(): Promise<Member> {
   const me = await currentMember();
@@ -61,7 +61,7 @@ export async function proposeRule(formData: FormData) {
     active: false,
     proposed_by: me.id,
   });
-  await notify("rule_proposed", { from: me.name, title, fine: euro(fine), needed: APPROVALS_NEEDED });
+  await notify("rule_proposed", { from: me.name, title, fine: euro(fine), needed: SUPPORT_NEEDED });
   refresh();
 }
 
@@ -118,6 +118,88 @@ export async function updateRule(formData: FormData) {
       active: formData.get("active") === "on",
     })
     .eq("id", String(formData.get("ruleId")));
+  refresh();
+}
+
+// --- Duty checklists: anyone proposes a point (or striking one), it passes with SUPPORT_NEEDED supporters ---
+
+export async function proposeItem(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const duty = s.duties.find((d) => d.key === String(formData.get("dutyKey")));
+  const itemText = text(formData, "text", 200);
+  if (!duty || !itemText || itemText.length < 2) return;
+  await db().from("duty_items").insert({ duty_key: duty.key, text: itemText, kind: "add", proposed_by: me.id });
+  await notify("item_proposed", { from: me.name, duty: duty.name, dutyKey: duty.key, text: itemText, needed: SUPPORT_NEEDED });
+  refresh();
+}
+
+export async function proposeRemoval(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const target = s.dutyItemById.get(String(formData.get("itemId")));
+  if (!target || target.kind !== "add" || target.status !== "accepted" || target.removed_at) return;
+  // One open strike per point is enough; everyone else can agree to it
+  if (s.dutyItems.some((i) => i.kind === "remove" && i.target_id === target.id && i.status === "proposed")) return;
+  await db()
+    .from("duty_items")
+    .insert({ duty_key: target.duty_key, text: target.text, kind: "remove", target_id: target.id, proposed_by: me.id });
+  const duty = s.duties.find((d) => d.key === target.duty_key);
+  await notify("item_proposed", {
+    from: me.name,
+    duty: duty?.name,
+    dutyKey: target.duty_key,
+    text: target.text,
+    remove: true,
+    needed: SUPPORT_NEEDED,
+  });
+  refresh();
+}
+
+export async function approveItem(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const item = s.dutyItemById.get(String(formData.get("itemId")));
+  if (!item || !canApproveItem(s, item, me)) return;
+  await db().from("duty_item_approvals").upsert({ item_id: item.id, member_id: me.id }, { ignoreDuplicates: true });
+
+  const approvers = [...(s.itemApprovals.get(item.id) ?? []), me.id];
+  if (approvers.length >= APPROVALS_NEEDED) {
+    const now = new Date().toISOString();
+    const { data } = await db()
+      .from("duty_items")
+      .update({ status: "accepted", accepted_at: now })
+      .eq("id", item.id)
+      .eq("status", "proposed")
+      .select("id");
+    if (data?.length) {
+      if (item.kind === "remove" && item.target_id) {
+        await db().from("duty_items").update({ removed_at: now }).eq("id", item.target_id).is("removed_at", null);
+      }
+      await notify("item_accepted", {
+        duty: s.duties.find((d) => d.key === item.duty_key)?.name,
+        text: item.text,
+        remove: item.kind === "remove",
+        supporters: [item.proposed_by, ...approvers].map((id) => s.memberById.get(id ?? "")?.name).filter(Boolean),
+      });
+    }
+  }
+  refresh();
+}
+
+/** Only the proposer can take back a checklist proposal. */
+export async function withdrawItem(formData: FormData) {
+  const me = await requireMember();
+  const s = await loadState();
+  const item = s.dutyItemById.get(String(formData.get("itemId")));
+  if (!item || item.status !== "proposed" || item.proposed_by !== me.id) return;
+  await db().from("duty_items").update({ status: "withdrawn" }).eq("id", item.id).eq("status", "proposed");
+  await notify("item_withdrawn", {
+    by: me.name,
+    duty: s.duties.find((d) => d.key === item.duty_key)?.name,
+    text: item.text,
+    remove: item.kind === "remove",
+  });
   refresh();
 }
 

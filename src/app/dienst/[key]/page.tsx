@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Checklist } from "@/components/checklist";
 import { ChevronIcon } from "@/components/icons";
 import { TaskRow } from "@/components/task-row";
 import { NotLoggedIn, PageHeader, SectionTitle } from "@/components/ui";
@@ -60,6 +61,8 @@ export default async function DutyPage({ params }: PageProps<"/dienst/[key]">) {
           </ul>
         </section>
       )}
+
+      <Checklist s={s} duty={duty} me={me} />
 
       {(openHints.length > 0 || leftovers.length > 0) && (
         <section>
