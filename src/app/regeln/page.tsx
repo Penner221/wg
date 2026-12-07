@@ -38,7 +38,7 @@ export default async function Regeln() {
         right={
           <Sheet
             title="Regel vorschlagen"
-            sub={`Gilt, sobald ${APPROVALS_NEEDED === 1 ? "eine andere Person" : `${APPROVALS_NEEDED} andere`} zustimmt. Der Bot kündigt es in der Gruppe an.`}
+            sub={`Gilt, sobald ${APPROVALS_NEEDED} andere zugestimmt haben. Ablehnen kann man nicht, nur selbst zurückziehen. Der Bot kündigt es in der Gruppe an.`}
             triggerClassName="mt-1.5 flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-sm font-medium text-ink hover:bg-canvas"
             trigger={<><PlusIcon size={16} strokeWidth={2.2} />Vorschlagen</>}
           >
@@ -153,10 +153,10 @@ export default async function Regeln() {
                         <Button variant="soft">Zustimmen</Button>
                       </form>
                     )}
-                    {(r.proposed_by === me.id || me.is_admin) && (
+                    {r.proposed_by === me.id && (
                       <form action={withdrawRule}>
                         <input type="hidden" name="ruleId" value={r.id} />
-                        <Button variant="quiet">{r.proposed_by === me.id ? "Zurückziehen" : "Ablehnen"}</Button>
+                        <Button variant="quiet">Zurückziehen</Button>
                       </form>
                     )}
                   </div>

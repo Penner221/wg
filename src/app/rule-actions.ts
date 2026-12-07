@@ -92,15 +92,15 @@ export async function approveRule(formData: FormData) {
   refresh();
 }
 
-/** The proposer withdraws, or the admin rejects, a rule that isn't in force yet. */
+/** Only the proposer can take back a rule that isn't in force yet; nobody else can block it. */
 export async function withdrawRule(formData: FormData) {
   const me = await requireMember();
   const s = await loadState();
   const rule = s.ruleById.get(String(formData.get("ruleId")));
   if (!rule || rule.status !== "proposed") return;
-  if (rule.proposed_by !== me.id && !me.is_admin) throw new Error("Nur wer vorgeschlagen hat oder der Admin");
+  if (rule.proposed_by !== me.id) throw new Error("Nur wer vorgeschlagen hat");
   await db().from("house_rules").update({ status: "rejected" }).eq("id", rule.id);
-  await notify("rule_rejected", { title: rule.title, by: me.name, own: rule.proposed_by === me.id });
+  await notify("rule_rejected", { title: rule.title, by: me.name, own: true });
   refresh();
 }
 
