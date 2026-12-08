@@ -13,6 +13,15 @@ import { createClient } from "@supabase/supabase-js";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { outboxMessages, quietHours, reminderMessages } from "./jobs.mjs";
+import {
+  isNotewiseOwner,
+  NOTEWISE_POLL_EVERY,
+  notewiseAck,
+  notewiseEnabled,
+  notewiseMessage,
+  notewiseOwnerJid,
+  notewisePoll,
+} from "./notewise.mjs";
 import { answer, markReplied, replyDelay } from "./replies.mjs";
 
 const GROUP_NAME = process.env.WA_GROUP_NAME;
@@ -107,13 +116,19 @@ function isMe(jid) {
 /** Answers group messages that reply to the bot or @mention it. */
 async function handleIncoming(msg) {
   const chat = msg.key.remoteJid ?? "";
-  if (!ready || !groupJid || msg.key.fromMe) return;
+  if (!ready || msg.key.fromMe) return;
   const privateChat = chat.endsWith("@s.whatsapp.net") || chat.endsWith("@lid");
   if (chat !== groupJid && !privateChat) return; // other groups, status updates, channels
   // Disappearing / view-once messages wrap the real content one level deeper.
   const m = msg.message?.ephemeralMessage?.message ?? msg.message?.viewOnceMessageV2?.message ?? msg.message;
   // Text lives in different fields: plain text, text with reply/mention, or the caption of an image or video.
-  const text = (m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? "").trim();
+  let text = (m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? "").trim();
+  // The owner's private chat is their Notewise; "wg: ..." still reaches the cleaning-plan bot.
+  if (privateChat && notewiseEnabled && (await isOwnerChat(msg, chat))) {
+    if (!/^wg\s*:/i.test(text)) return handleNotewise(msg, m, chat, text);
+    text = text.replace(/^wg\s*:\s*/i, "");
+  }
+  if (!groupJid) return;
   const ctx = Object.values(m ?? {}).find((part) => part?.contextInfo)?.contextInfo;
   if (!text && !m?.imageMessage) return;
   // In the group only replies to the bot and @mentions count; in a private chat every message does.
@@ -127,6 +142,64 @@ async function handleIncoming(msg) {
   const senderKey = (privateChat ? chat : msg.key.participant) ?? pn ?? "unknown";
   console.log(`Reply requested by ${msg.pushName ?? senderKey}`);
   scheduleReply(senderKey, () => respond(msg, m, ctx, text, repliedToBot, pn, senderKey, privateChat));
+}
+
+/** True when a private chat belongs to the Notewise owner (checked by phone number, never by name). */
+async function isOwnerChat(msg, chat) {
+  const candidates = [msg.key.remoteJidAlt, chat];
+  if (chat.endsWith("@lid")) {
+    // WhatsApp often hides the number behind a LID; the session knows the mapping.
+    try {
+      candidates.push(await sock.signalRepository?.lidMapping?.getPNForLID?.(chat));
+    } catch {
+      // unknown LID: not the owner
+    }
+  }
+  return candidates.some(isNotewiseOwner);
+}
+
+/** Passes a text or voice message from the owner to Notewise and sends back what Notewise answers. */
+async function handleNotewise(msg, m, chat, text) {
+  let audio = null;
+  if (!text && m?.audioMessage) {
+    try {
+      audio = await downloadMediaMessage({ ...msg, message: m }, "buffer", {});
+    } catch (error) {
+      console.error("Notewise: voice download failed:", error.message);
+      await sock.sendMessage(chat, { text: "Die Sprachnachricht konnte ich nicht laden. Bitte noch einmal schicken." });
+      return;
+    }
+  }
+  if (!text && !audio) return;
+  console.log(`Notewise: ${audio ? "voice" : "text"} message`); // never log the content
+  await sock.sendPresenceUpdate("composing", chat).catch(() => {});
+  let reply;
+  try {
+    reply = await notewiseMessage({ id: msg.key.id, text, audio, mimeType: m?.audioMessage?.mimetype });
+  } catch (error) {
+    console.error("Notewise failed:", error.message);
+    reply = "Notewise ist gerade nicht erreichbar. Bitte gleich noch einmal schicken.";
+  }
+  await sock.sendPresenceUpdate("paused", chat).catch(() => {});
+  if (reply) await sock.sendMessage(chat, { text: reply });
+}
+
+/** Fetches Notewise's morning overview and reminders and sends them to the owner. */
+async function notewiseLoop() {
+  if (ready && notewiseEnabled) {
+    const sent = [];
+    try {
+      for (const m of await notewisePoll()) {
+        await sock.sendMessage(notewiseOwnerJid, { text: m.text });
+        sent.push(m.id);
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    } catch (error) {
+      console.error("Notewise poll failed:", error.message);
+    }
+    await notewiseAck(sent).catch((error) => console.error("Notewise ack failed:", error.message));
+  }
+  setTimeout(notewiseLoop, NOTEWISE_POLL_EVERY);
 }
 
 // One waiting reply per person: messages sent in quick succession are not dropped,
@@ -234,5 +307,9 @@ function every(ms, job) {
 
 if (DRY_RUN) console.log("Dry run: nothing is sent and WhatsApp is not used");
 else await connect();
+if (!DRY_RUN && notewiseEnabled) {
+  console.log("Notewise bridge on");
+  setTimeout(notewiseLoop, 10000);
+}
 every(OUTBOX_EVERY, outboxMessages);
 every(REMINDERS_EVERY, reminderMessages);
