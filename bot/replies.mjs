@@ -153,23 +153,19 @@ function recall(key, now = Date.now()) {
   return h;
 }
 
-// Markers Claude puts at the start of a reply: forward to the boss, and how the message treated the bot
-const TAGS = /^\s*((?:\[(?:WEITERLEITEN|BELEIDIGT|NETT|EINKAUF:[^\]]*|MELDUNG:[^\]]*)\]\s*)+)/;
-
 /**
- * Turns a [MELDUNG: <rule number> | <name or ?>] tag into a reported violation, like the app's "Verstoß melden".
+ * Turns a report mark ({ rule: <rule number>, person: <name or ?> }) into a reported violation, like the app's "Verstoß melden".
  * Returns the fixed group text to append to the reply, or a short reason why it couldn't be reported.
  */
-async function reportFromChat(tags, { member, members, rules, kitchenId, text, line }) {
-  const m = tags.match(/\[MELDUNG:\s*(\d+)\s*(?:\|\s*([^\]]*))?\]/);
-  if (!m) return null;
-  const rule = rules[Number(m[1]) - 1];
+async function reportFromChat(report, { member, members, rules, kitchenId, text, line }) {
+  if (!report) return null;
+  const rule = rules[report.rule - 1];
   if (!rule) return null;
   if (!member) return { text: null, extra: "(Melden geht nur, wenn deine Nummer in der App eingetragen ist.)" };
   if (rule.reporters === "kueche" && !member.is_admin && member.id !== kitchenId) {
     return { text: null, extra: "(Diese Regel darf nur der Küchendienst melden.)" };
   }
-  const who = (m[2] ?? "").trim().toLowerCase();
+  const who = (report.person ?? "").trim().toLowerCase();
   const suspect =
     who && who !== "?"
       ? members.find((x) => x.id !== member.id && x.name.toLowerCase().split(/[\s(]+/)[0] === who.split(/\s+/)[0])
@@ -195,10 +191,9 @@ async function reportFromChat(tags, { member, members, rules, kitchenId, text, l
   return { text: full, extra: null };
 }
 
-/** Puts things from an [EINKAUF: a; b] tag on the shopping list, skipping what is already there. */
-async function addToShoppingList(tags, memberId) {
-  const wanted = [...tags.matchAll(/\[EINKAUF:([^\]]*)\]/g)]
-    .flatMap((m) => m[1].split(/[;,]/))
+/** Puts the items the bot picked out of a message on the shopping list, skipping what is already there. */
+async function addToShoppingList(items, memberId) {
+  const wanted = items
     .map((x) => x.trim().slice(0, 100))
     .filter(Boolean);
   if (wanted.length === 0) return;
@@ -225,17 +220,17 @@ export async function answer({ senderKey, senderNumber, pushName, text, quoted, 
   const sender = member?.name ?? pushName ?? "Jemand";
 
   const mood = member ? (await moods()).get(member.id) : undefined;
-  let reply = await compose({ senderKey, sender, member, mood, facts, text, quoted, image });
-  const tags = reply.match(TAGS)?.[1] ?? "";
-  reply = reply.replace(TAGS, "").trim();
-  const wantsForward = tags.includes("WEITERLEITEN");
-  await addToShoppingList(tags, member?.id);
-  const report = await reportFromChat(tags, { member, members, rules, kitchenId, text, line: reply });
+  const composed = await compose({ senderKey, sender, member, mood, facts, text, quoted, image });
+  let reply = composed.text;
+  const { marks } = composed;
+  const wantsForward = marks.forward;
+  await addToShoppingList(marks.shopping, member?.id);
+  const report = await reportFromChat(marks.report, { member, members, rules, kitchenId, text, line: reply });
   if (report?.text) reply = report.text;
   else if (report?.extra) reply = `${reply}\n${report.extra}`;
   // Insults and friendliness change the bot's mood towards this person (once per day each)
-  if (member && tags.includes("BELEIDIGT")) await recordChatMood(member.id, "insult");
-  else if (member && tags.includes("NETT")) await recordChatMood(member.id, "nice");
+  if (member && marks.insulted) await recordChatMood(member.id, "insult");
+  else if (member && marks.nice) await recordChatMood(member.id, "nice");
   const h = recall(senderKey);
   h.push({ from: "them", text: text || "(Bild)", at: Date.now() }, { from: "bot", text: reply, at: Date.now() });
   histories.set(senderKey, h.slice(-HISTORY_TURNS));
